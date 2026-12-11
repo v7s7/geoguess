@@ -1,26 +1,258 @@
 rules_version = '2';
 
+// Cloud Firestore security rules for GeoGuess Flags.
+//
+// IMPORTANT: deploy with `firebase deploy --only firestore` (rules AND
+// indexes). Until this is deployed, every social feature is denied by the
+// server: friend requests, challenges and multiplayer all fail silently, and
+// sign-up itself fails on the username check.
+//
+// Design notes:
+//  * `users` holds no email — it is readable by any signed-in player because
+//    friends lists, challenge cards and multiplayer all need to show other
+//    people's usernames. The signed-in player's own email comes from Firebase
+//    Auth, never from Firestore.
+//  * `usernames` is the uniqueness ledger. It is world-readable on purpose:
+//    sign-up has to check whether a name is free *before* an account exists,
+//    and the document reveals nothing but "this name is taken".
+
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isSelf(userId) {
+      return signedIn() && request.auth.uid == userId;
+    }
+
+    function changedKeys() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    // ── Progress bounds ──────────────────────────────────────────────────────
+    // Players write their own scores, so without these a modified client could
+    // set totalScore to 2^31 and own every board. These cap what one write may
+    // change to something no honest game could exceed.
+    //
+    // A single question is worth at most 800 (100 base + 300 time bonus, at the
+    // ×2 streak multiplier), so 100000 per write is well past any real game and
+    // still far below the values a cheater actually wants.
+    //
+    // This does not make cheating impossible — nothing enforced client-side
+    // can — but it turns "one request" into "thousands of requests", which is
+    // both unattractive and visible in usage metrics.
+
+    // A counter that may only ever climb, and only by a believable step.
+    function climbsBy(field, maxDelta) {
+      let before = resource.data.get(field, 0);
+      let after = request.resource.data.get(field, before);
+      return after >= before && (after - before) <= maxDelta;
+    }
+
+    // A value that may move either way, but not far.
+    function movesBy(field, maxDelta) {
+      let before = resource.data.get(field, 0);
+      let after = request.resource.data.get(field, before);
+      return (after - before) <= maxDelta && (before - after) <= maxDelta;
+    }
+
+    // The same ceiling applied to a document that does not exist yet.
+    //
+    // `create` has to be no more permissive than `update`, or every bound above
+    // is optional: delete your own row — which account deletion legitimately
+    // needs — and write it back with any total you like. Creating still allows
+    // one write's worth of progress rather than demanding a zeroed row, because
+    // the leaderboard mirror is written with `merge: true` and would otherwise
+    // be unrecoverable for an account whose row predates the collection.
+    function createIsPlausible() {
+      let d = request.resource.data;
+      return d.get('totalScore', 0) <= 100000
+        && d.get('speedHighScore', 0) <= 100000
+        && d.get('gamesPlayed', 0) <= 50
+        && d.get('gamesWon', 0) <= 50
+        && d.get('geoCoins', 0) <= 5000
+        && d.get('eloRating', 1000) >= 0
+        && d.get('eloRating', 1000) <= 1100;
+    }
+
+    function progressIsPlausible() {
+      return climbsBy('totalScore', 100000)
+        && climbsBy('gamesPlayed', 10)
+        && climbsBy('gamesWon', 10)
+        && climbsBy('speedHighScore', 100000)
+        && movesBy('eloRating', 100)
+        // Coins fall when something is bought and rise on quest rewards, so
+        // both directions are legitimate — just not by a fortune at once.
+        && movesBy('geoCoins', 5000);
+    }
+
+    // Accepting a friend request, removing a friend, and deleting an account
+    // all need to touch somebody else's `friends` array. All three only ever
+    // add or remove the caller's own entry, which is exactly what this allows —
+    // and it stops a stranger adding themselves uninvited or wiping the list.
+    function friendsEditIsSelfOnly() {
+      let before = resource.data.get('friends', []);
+      let after = request.resource.data.friends;
+      let added = after.removeAll(before);
+      let removed = before.removeAll(after);
+      return (added.size() == 1 && removed.size() == 0
+              && added[0].uid == request.auth.uid)
+          || (removed.size() == 1 && added.size() == 0
+              && removed[0].uid == request.auth.uid);
+    }
+
     // ── User profiles ────────────────────────────────────────────────────────
-    // Each user can read and write only their own document.
     match /users/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      // Any signed-in player can read a profile: usernames, avatars, scores and
+      // friend lists all surface other players.
+      allow read: if signedIn();
+
+      allow create: if isSelf(userId) && createIsPlausible();
+      allow delete: if isSelf(userId);
+
+      // Your own document, but progress has to stay believable — see
+      // progressIsPlausible above. Everything else on the profile (username,
+      // cosmetics, achievements, quest state) is unconstrained: none of it
+      // ranks you against anyone.
+      //
+      // The second clause is the one narrow write allowed on someone else's
+      // document, for friend acceptance and removal.
+      allow update: if (isSelf(userId) && progressIsPlausible())
+        || (signedIn()
+            && changedKeys().hasOnly(['friends'])
+            && friendsEditIsSelfOnly());
+    }
+
+    // ── Username uniqueness ledger ───────────────────────────────────────────
+    // Document id is the lowercased username; the body is just {uid}.
+    match /usernames/{usernameLower} {
+      // Readable by anyone, including a visitor part-way through sign-up.
+      allow read: if true;
+
+      // Claim only your own name, and only if nobody holds it yet — `create`
+      // fails when the document already exists, which is what makes the
+      // uniqueness check race-proof.
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid;
+
+      // Names are released only by their owner (account deletion / rename).
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+
+      allow update: if false;
     }
 
     // ── Leaderboard ──────────────────────────────────────────────────────────
-    // Anyone signed in can read the leaderboard.
-    // Each user can only write their own entry (score is updated server-side via transactions).
+    // This is the collection every board actually ranks over, so it gets the
+    // same bounds as the profile. Leaving it open while locking down `users`
+    // would just move the cheat one document across.
     match /leaderboard/{userId} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null && request.auth.uid == userId;
+      allow read: if signedIn();
+      allow create: if isSelf(userId) && createIsPlausible();
+      allow delete: if isSelf(userId);
+      allow update: if isSelf(userId) && progressIsPlausible();
+    }
+
+    // ── Friend requests ──────────────────────────────────────────────────────
+    // Visible to the two people involved; created by the sender; answered by
+    // the recipient.
+    match /friendRequests/{requestId} {
+      allow read: if signedIn()
+        && (resource.data.fromUid == request.auth.uid
+            || resource.data.toUid == request.auth.uid);
+
+      allow create: if signedIn()
+        && request.resource.data.fromUid == request.auth.uid
+        && request.resource.data.toUid != request.auth.uid
+        && request.resource.data.status == 'pending';
+
+      allow update, delete: if signedIn()
+        && (resource.data.fromUid == request.auth.uid
+            || resource.data.toUid == request.auth.uid);
+    }
+
+    // ── Head-to-head challenges ──────────────────────────────────────────────
+    match /challenges/{challengeId} {
+      allow read: if signedIn()
+        && (resource.data.fromUid == request.auth.uid
+            || resource.data.toUid == request.auth.uid);
+
+      allow create: if signedIn()
+        && request.resource.data.fromUid == request.auth.uid
+        && request.resource.data.toUid != request.auth.uid;
+
+      allow update, delete: if signedIn()
+        && (resource.data.fromUid == request.auth.uid
+            || resource.data.toUid == request.auth.uid);
     }
 
     // ── Multiplayer rooms ────────────────────────────────────────────────────
-    // Any signed-in user can create or participate in rooms.
+    // Any signed-in player can list rooms — that is how matchmaking finds a
+    // free one — but only the two people in a room can change or remove it.
+    // The one exception is claiming the empty second seat of a waiting room.
     match /rooms/{roomId} {
-      allow read, write: if request.auth != null;
+      allow read: if signedIn();
+
+      // Both players write to the same document, so neither side's score can be
+      // constrained by ownership — but a match is 20 questions worth at most
+      // 800 each, and the winner of the room is what moves ELO.
+      function roomScoresArePlausible() {
+        let d = request.resource.data;
+        return d.get('player1Score', 0) >= 0 && d.get('player1Score', 0) <= 20000
+          && d.get('player2Score', 0) >= 0 && d.get('player2Score', 0) <= 20000
+          && d.get('player1Index', 0) >= 0 && d.get('player1Index', 0) <= 50
+          && d.get('player2Index', 0) >= 0 && d.get('player2Index', 0) <= 50;
+      }
+
+      // Either participant may create the room. Accepting a challenge is done
+      // by the *acceptor*, who writes the challenger in as player1 — requiring
+      // the creator to be player1 would break every accepted challenge.
+      allow create: if signedIn() && roomScoresArePlausible() && (
+        request.resource.data.player1Uid == request.auth.uid
+        || request.resource.data.player2Uid == request.auth.uid
+      );
+
+      // `player1Uid` decides who the room belongs to, so it is fixed at
+      // creation — otherwise the player claiming the second seat could write
+      // themselves into the first one as well.
+      allow update: if signedIn()
+        && roomScoresArePlausible()
+        && request.resource.data.player1Uid == resource.data.player1Uid
+        && (
+          resource.data.player1Uid == request.auth.uid
+          || resource.data.player2Uid == request.auth.uid
+          || (resource.data.status == 'waiting'
+              && resource.data.player1Uid != request.auth.uid
+              && request.resource.data.player2Uid == request.auth.uid)
+        );
+
+      allow delete: if signedIn() && (
+        resource.data.player1Uid == request.auth.uid
+        || resource.data.player2Uid == request.auth.uid
+      );
+    }
+
+    // ── Daily Challenge boards ───────────────────────────────────────────────
+    // One document per player per day: dailyChallenges/{YYYY-MM-DD}/entries/{uid}.
+    match /dailyChallenges/{dayId}/entries/{userId} {
+      allow read: if signedIn();
+
+      // This is the one board where everybody answers the same questions, so
+      // it is the most attractive to forge. The day is ten questions worth at
+      // most 800 each, and the board breaks ties on `elapsedMs` ascending —
+      // which a negative value would win outright.
+      allow create, update: if isSelf(userId)
+        && request.resource.data.total is int
+        && request.resource.data.total >= 1
+        && request.resource.data.total <= 20
+        && request.resource.data.score is int
+        && request.resource.data.score >= 0
+        && request.resource.data.score <= request.resource.data.total * 1000
+        && request.resource.data.correct is int
+        && request.resource.data.correct >= 0
+        && request.resource.data.correct <= request.resource.data.total
+        && request.resource.data.get('elapsedMs', 0) >= 0;
     }
   }
 }

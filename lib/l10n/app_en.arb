@@ -56,7 +56,6 @@
   "typeAnswer": "Type the country name",
   "submit": "Submit",
   "typeMode": "Typing Mode (No Choices)",
-
   "onlineMatch": "Online Match",
   "onlineMatchDesc": "Play 20 flags vs a random player\n10 choices per question",
   "findMatch": "Find Match",
@@ -64,13 +63,12 @@
   "findingBestMatch": "Finding the best match for you",
   "waitingForPlayer": "Waiting for a player...",
   "roomCreated": "Room created! Hang tight.",
-  "youWon": "🏆 You Won!",
-  "youLost": "😔 You Lost",
+  "youWon": "You Won!",
+  "youLost": "You Lost",
   "waitingForOpponentFinish": "Waiting for opponent to finish...",
   "youLabel": "You",
   "opponent": "Opponent",
   "connectionError": "Connection error. Check your internet and try again.",
-
   "gameModes": "GAME MODES",
   "speedMode": "Speed",
   "battleMode": "Battle",
@@ -79,16 +77,15 @@
   "online": "Online",
   "unlockAllFlags": "Unlock All 250+ Flags",
   "oneTimePurchase": "One-time purchase",
-
   "timesUp": "⏱ Time's up!",
   "playAgain": "Play Again",
   "correct": "Correct",
   "bestStreak": "Best Streak",
   "accuracy": "Accuracy",
-  "outstanding": "Outstanding! 🏆",
-  "greatJob": "Great job! 🎉",
-  "goodEffort": "Good effort! 💪",
-  "keepPracticing": "Keep practicing! 📚",
+  "outstanding": "Outstanding!",
+  "greatJob": "Great job!",
+  "goodEffort": "Good effort!",
+  "keepPracticing": "Keep practicing!",
   "speedModeDesc": "Answer as many flags as possible in 60 seconds!",
   "speedModeHint": "4 choices · instant feedback · no waiting",
   "dailyQuests": "Daily Quests",
@@ -103,5 +100,460 @@
   "today": "Today",
   "equipped": "Equipped",
   "notEnoughCoins": "Not enough coins",
-  "eloTitle": "ELO Rating"
+  "eloTitle": "ELO Rating",
+  "compete": "Compete",
+  "friends": "Friends",
+  "signInToCompete": "Sign in to compete",
+  "dailyChallenge": "Daily Challenge",
+  "dailyChallengeTagline": "Same 10 flags for everyone · one try a day",
+  "playToday": "Play today",
+  "doneToday": "Done today",
+  "dayStreak": "day streak",
+  "playedToday": "played today",
+  "yourBest": "Your best",
+  "flags": "flags",
+  "noTimer": "No timer",
+  "moreOptions": "More options",
+  "quickPlayHint": "Starts with your last settings",
+  "easy": "Easy",
+  "medium": "Medium",
+  "hard": "Hard",
+  "quizModeHint": "Pick the right flag",
+  "practiceModeHint": "Learn at your pace",
+  "easyHint": "Well-known flags",
+  "mediumHint": "Moderate challenge",
+  "hardHint": "Obscure flags",
+  "allHint": "Every country",
+  "poolLabel": "in this pool",
+  "answerStyle": "Answer style",
+  "multipleChoice": "Multiple choice",
+  "typeTheName": "Type the name",
+  "typeTheNameHint": "You'll type the country name",
+  "quizContent": "Quiz type",
+  "contentFlags": "Flags",
+  "contentCapitals": "Capitals",
+  "capitalQuestion": "What is the capital of {country}?",
+  "@capitalQuestion": {
+    "placeholders": {
+      "country": {
+        "type": "String"
+      }
+    }
+  },
+  "typeCapitalAnswer": "Type the capital city",
+  "length": "Length",
+  "todaysChallenge": "Today's challenge",
+  "secondsShort": "s",
+  "accept": "Accept",
+  "decline": "Decline",
+  "addFriend": "Add Friend",
+  "challenge": "Challenge",
+  "challengeAFriend": "Challenge a Friend",
+  "continentBattles": "Continent Battles",
+  "masterEveryRegion": "Master every region!",
+  "createAccount": "Create Account",
+  "signIn": "Sign In",
+  "signOut": "Sign Out",
+  "skip": "Skip",
+  "equip": "Equip",
+  "goHome": "Go Home",
+  "rematch": "Rematch",
+  "pending": "Pending",
+  "requests": "Requests",
+  "progress": "Progress",
+  "soundEffects": "Sound Effects",
+  "hapticFeedback": "Haptic Feedback",
+  "unlockedExclaim": "Unlocked!",
+  "enterExactUsername": "Enter exact username…",
+  "noPlayersYet": "No players yet. Be the first!",
+  "noEloDataYet": "No ELO data yet.",
+  "wantsToBeFriends": "wants to be friends",
+  "premiumWelcome": "Welcome to Premium! All flags unlocked!",
+  "points": "pts",
+  "games": "games",
+  "wins": "wins",
+  "rankNumber": "Rank #{rank}",
+  "@rankNumber": {
+    "placeholders": {
+      "rank": {
+        "type": "int"
+      }
+    }
+  },
+  "questionShort": "Q",
+  "failedToLoad": "Failed to load",
+  "failedToStartGame": "Failed to start game",
+  "failedToSendChallenge": "Failed to send challenge",
+  "achievementUnlocked": "Achievement unlocked: {title}",
+  "@achievementUnlocked": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "itemEquipped": "{item} equipped",
+  "@itemEquipped": {
+    "placeholders": {
+      "item": {
+        "type": "String"
+      }
+    }
+  },
+  "itemPurchased": "{item} purchased",
+  "@itemPurchased": {
+    "placeholders": {
+      "item": {
+        "type": "String"
+      }
+    }
+  },
+  "notEnoughCoinsFor": "Not enough coins! You need {price} coins.",
+  "@notEnoughCoinsFor": {
+    "placeholders": {
+      "price": {
+        "type": "int"
+      }
+    }
+  },
+  "declinedYourChallenge": "{name} declined your challenge.",
+  "@declinedYourChallenge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "lastUsed": "Last used",
+  "flagsCount": "{count, plural, =1{1 flag} other{{count} flags}}",
+  "@flagsCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "quizQuestionsCount": "{count, plural, =1{1 question} other{{count} questions}}",
+  "@quizQuestionsCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "achievementsUnlockedCount": "{count, plural, =1{Achievement Unlocked!} other{Achievements Unlocked!}}",
+  "@achievementsUnlockedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "playTagline": "Pick how many flags and how hard",
+  "speedTagline": "Guess as many as you can in 60 seconds",
+  "battleTagline": "Finish one continent at a time",
+  "learnTagline": "See every flag with its country",
+  "moreModes": "More modes",
+  "startShort": "Start",
+  "otherGames": "Other games",
+  "continentsMode": "Continents",
+  "learnMode": "Learn",
+  "welcomeBack": "Welcome Back!",
+  "signInSubtitle": "Sign in to track your progress",
+  "noAccountYet": "Don't have an account?",
+  "signUp": "Sign Up",
+  "joinCommunity": "Join the GeoGuess community",
+  "enterValidEmail": "Enter a valid email",
+  "minChars6": "Min 6 characters",
+  "minChars3": "Min 3 characters",
+  "maxChars20": "Max 20 characters",
+  "usernameCharsOnly": "Letters, numbers, underscores only",
+  "usernameAvailable": "Username available",
+  "usernameTaken": "Username already taken",
+  "passwordMin6": "Password (min 6 chars)",
+  "errEmailInUse": "This email is already registered. Please sign in instead.",
+  "errInvalidEmail": "Please enter a valid email address.",
+  "errWeakPassword": "Password must be at least 6 characters.",
+  "errWrongCredentials": "Invalid email or password.",
+  "errTooManyRequests": "Too many attempts. Please try again later.",
+  "errNetwork": "Network error. Check your connection and try again.",
+  "errAuthGeneric": "Sign-in failed. Please try again.",
+  "errAuthUnavailable": "Authentication is unavailable right now.",
+  "errUsernameTakenPickAnother": "This username is already taken. Please choose another.",
+  "errUsernameJustTaken": "That username was just taken. You are signed in — pick a new name from your profile.",
+  "findPlayers": "Find Players",
+  "noFriendsYet": "No friends yet",
+  "noFriendsHint": "Use Find Players to add friends",
+  "waitingForResponse": "Waiting for response…",
+  "challengeSent": "Your challenge has been sent",
+  "removeFriend": "Remove friend",
+  "noUserFound": "No user found with that username.",
+  "thatsYou": "That's you!",
+  "alreadyFriends": "Already friends",
+  "requestSent": "Request sent",
+  "geoGuessPlayer": "GeoGuess player",
+  "noPendingRequests": "No pending requests",
+  "requestsAppearHere": "Friend requests will appear here",
+  "itsADraw": "It's a Draw!",
+  "timeRanOut": "Time ran out!",
+  "timesUpWaiting": "Time's up! Waiting for opponent…",
+  "challengingYou": "is challenging you to a 20-flag showdown!",
+  "streakStarted": "Streak started",
+  "dayStreakCount": "{count} day streak",
+  "@dayStreakCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "signInToCompare": "Sign in to compare with everyone else",
+  "findingYourPlace": "Finding your place…",
+  "scoreSavedLocally": "Score saved on this device",
+  "youPlacedToday": "You placed #{rank} today",
+  "@youPlacedToday": {
+    "placeholders": {
+      "rank": {
+        "type": "int"
+      }
+    }
+  },
+  "mastered": "Mastered!",
+  "goodJob": "Good job!",
+  "keepGoing": "Keep going!",
+  "tryAgain": "Try again",
+  "battleResult": "{continent} Battle Result",
+  "@battleResult": {
+    "placeholders": {
+      "continent": {
+        "type": "String"
+      }
+    }
+  },
+  "correctOfTotalFlags": "{correct} / {total} flags",
+  "@correctOfTotalFlags": {
+    "placeholders": {
+      "correct": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "cosmeticShop": "Cosmetic Shop",
+  "shopHint": "Use GeoCoins to unlock avatar borders",
+  "powerUps": "Power-Ups",
+  "streakFreeze": "Streak Freeze",
+  "streakFreezeDesc": "Protects your daily streak for one missed day",
+  "freezeOwnedCount": "Owned {count}/{max}",
+  "@freezeOwnedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "purchaseFailed": "Purchase failed. Check your connection and try again.",
+  "restorePurchase": "Restore Purchase",
+  "@oneTimePurchase": {
+    "placeholders": {
+      "price": {
+        "type": "String"
+      }
+    }
+  },
+  "noSubscription": "No subscription. Pay once, own forever.",
+  "speedHighScore": "Speed best",
+  "coinsCount": "{count} coins",
+  "@coinsCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "productNotFound": "Product not found. Please contact support.",
+  "iapUnavailable": "In-app purchases are not available on this device.",
+  "storeUnavailable": "Store services are temporarily unavailable.",
+  "custom": "Custom",
+  "customCountHint": "Your number",
+  "appearance": "Appearance",
+  "viewProfile": "View profile",
+  "email": "Email",
+  "password": "Password",
+  "username": "Username",
+  "signInForLeaderboard": "Sign in to appear on the leaderboard",
+  "signInForAchievements": "Sign in to save your badges",
+  "signInForFriends": "Sign in to add friends",
+  "signInForOnline": "Sign in to play 1v1",
+  "todayBoard": "Today's board",
+  "shareResult": "Share",
+  "playersToday": "played today",
+  "yourRank": "Your rank",
+  "noEntriesYet": "Nobody has finished today yet — be first.",
+  "shareText": "GeoGuess Daily {day}\n{grid}\n{correct}/{total} · {streak} day streak",
+  "@shareText": {
+    "placeholders": {
+      "day": {
+        "type": "String"
+      },
+      "grid": {
+        "type": "String"
+      },
+      "correct": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      },
+      "streak": {
+        "type": "int"
+      }
+    }
+  },
+  "continentsTab": "Continents",
+  "kingOf": "King of {continent}",
+  "@kingOf": {
+    "placeholders": {
+      "continent": {
+        "type": "String"
+      }
+    }
+  },
+  "noContinentChampionsYet": "No one has conquered this continent yet",
+  "deleteAccount": "Delete account",
+  "deleteAccountTitle": "Delete your account?",
+  "deleteAccountWarning": "This permanently removes your profile, scores, friends and unlocked items. It cannot be undone, and your username becomes available to someone else.",
+  "deleteAccountPasswordPrompt": "Enter your password to confirm.",
+  "deleteAccountConfirm": "Delete forever",
+  "deleteAccountDeleting": "Deleting your account…",
+  "errDeleteAccountFailed": "Your data could not be removed, so nothing was deleted. Check your connection and try again.",
+  "privacyPolicy": "Privacy policy",
+  "termsOfService": "Terms of service",
+  "couldNotOpenLink": "Could not open the link.",
+  "flagToIdentify": "Flag to identify",
+  "flagOfCountry": "Flag of {country}",
+  "@flagOfCountry": {
+    "placeholders": {
+      "country": {
+        "type": "String"
+      }
+    }
+  },
+  "goPremium": "Unlock everything",
+  "achFirstGameTitle": "First Steps",
+  "achFirstGameDesc": "Complete your first quiz",
+  "achPerfectScoreTitle": "Perfect Score",
+  "achPerfectScoreDesc": "Get 100% accuracy in a quiz",
+  "achSpeedDemonTitle": "Speed Demon",
+  "achSpeedDemonDesc": "Answer 30+ flags correctly in Speed Mode",
+  "achStreak3Title": "On a Roll",
+  "achStreak3Desc": "Maintain a 3-day play streak",
+  "achStreak7Title": "Streak Champion",
+  "achStreak7Desc": "Maintain a 7-day play streak",
+  "achAfricaExpertTitle": "Africa Expert",
+  "achAfricaExpertDesc": "Earn 3 stars on the Africa Continent Battle",
+  "achEuropeExpertTitle": "Europe Expert",
+  "achEuropeExpertDesc": "Earn 3 stars on the Europe Continent Battle",
+  "achAsiaExpertTitle": "Asia Expert",
+  "achAsiaExpertDesc": "Earn 3 stars on the Asia Continent Battle",
+  "achAmericasExpertTitle": "Americas Expert",
+  "achAmericasExpertDesc": "Earn 3 stars on the Americas Continent Battle",
+  "achOceaniaExpertTitle": "Oceania Expert",
+  "achOceaniaExpertDesc": "Earn 3 stars on the Oceania Continent Battle",
+  "achAntarcticExpertTitle": "Antarctic Expert",
+  "achAntarcticExpertDesc": "Earn 3 stars on the Antarctic Continent Battle",
+  "achWorldMasterTitle": "World Master",
+  "achWorldMasterDesc": "Complete the ALL flags quiz (254 countries)",
+  "achMultiplayerWinTitle": "Online Champion",
+  "achMultiplayerWinDesc": "Win an online multiplayer match",
+  "achQuizMasterTitle": "Quiz Master",
+  "achQuizMasterDesc": "Play 50 quiz games",
+  "achReviewClearedTitle": "No More Mistakes",
+  "achReviewClearedDesc": "Clear all mistakes in Review Mode",
+  "achStreak30Title": "Streak Legend",
+  "achStreak30Desc": "Maintain a 30-day play streak",
+  "achGames100Title": "Veteran",
+  "achGames100Desc": "Play 100 games",
+  "achCapitalScholarTitle": "Capital Expert",
+  "achCapitalScholarDesc": "Finish 10 capitals games",
+  "achGoldRankTitle": "Gold Rank",
+  "achGoldRankDesc": "Reach the Gold tier in ranked play",
+  "achCollectorTitle": "Collector",
+  "achCollectorDesc": "Own 3 shop cosmetics",
+  "achStreakMasterTitle": "Streak Master",
+  "achStreakMasterDesc": "Reach a 15-answer streak in a single game",
+  "questPlay5Title": "Flag Explorer",
+  "questPlay5Desc": "Play 5 games",
+  "questCorrect50Title": "Sharp Eye",
+  "questCorrect50Desc": "Get 50 correct answers",
+  "questWinMpTitle": "Online Warrior",
+  "questWinMpDesc": "Win 1 multiplayer match",
+  "questSpeed1Title": "Speed Runner",
+  "questSpeed1Desc": "Complete Speed Mode once",
+  "questCorrect100Title": "Flag Master",
+  "questCorrect100Desc": "Get 100 correct answers",
+  "questPlay10Title": "Dedicated Player",
+  "questPlay10Desc": "Play 10 games",
+  "questBattle1Title": "Continent Conqueror",
+  "questBattle1Desc": "Complete a Continent Battle",
+  "questDaily1Title": "Daily Devotee",
+  "questDaily1Desc": "Complete today's Daily Challenge",
+  "questStreak10Title": "On Fire",
+  "questStreak10Desc": "Reach a 10-answer streak in a single game",
+  "questScore800Title": "Point Hunter",
+  "questScore800Desc": "Score 800 points in a single game",
+  "questCapitals3Title": "Capital Scholar",
+  "questCapitals3Desc": "Finish 3 capitals games",
+  "tierMaster": "Master",
+  "tierDiamond": "Diamond",
+  "tierPlatinum": "Platinum",
+  "tierGold": "Gold",
+  "tierSilver": "Silver",
+  "tierBronze": "Bronze",
+  "cosmeticGoldChampion": "Gold Champion",
+  "cosmeticFireLegend": "Fire Legend",
+  "cosmeticGalaxy": "Galaxy",
+  "cosmeticOcean": "Ocean",
+  "cosmeticEmerald": "Emerald",
+  "cosmeticDesert": "Desert",
+  "cosmeticRose": "Rose",
+  "cosmeticMidnight": "Midnight",
+  "cosmeticRoyal": "Royal",
+  "statGames": "Games",
+  "statWins": "Wins",
+  "statScore": "Score",
+  "statBadges": "Badges",
+  "settingsTitle": "Settings",
+  "achievementsTitle": "Achievements",
+  "unlockedLabel": "Unlocked",
+  "lockedLabel": "Locked",
+  "masteredLabel": "Mastered!",
+  "goodLabel": "Good!",
+  "startedLabel": "Started",
+  "equippedLabel": "Equipped",
+  "questCompleteTitle": "Quest Complete!",
+  "opponentLabel": "Opponent",
+  "perkUnlimitedQuestions": "Unlimited Questions",
+  "perkWorldMasterMode": "World Master Mode",
+  "perkSupportDev": "Support the Dev",
+  "paywallTagline": "Master every flag in the world",
+  "perkAllFlags": "All 250+ World Flags",
+  "perkAllFlagsDesc": "Every country on Earth, unlocked",
+  "perkUnlimitedQuestionsDesc": "Play full 254-flag marathons",
+  "perkWorldMasterModeDesc": "Exclusive challenge for true experts",
+  "perkSupportDevDesc": "Help keep the app ad-free and growing",
+  "endMatchNow": "End match now",
+  "opponentHasLeft": "Ends automatically in {time}",
+  "@opponentHasLeft": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  }
 }

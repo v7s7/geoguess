@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
@@ -103,24 +104,50 @@ class MultiplayerService {
         .limit(20)
         .get();
 
-    final available = snap.docs.where((d) => d['player1Uid'] != uid).toList();
-    if (available.isEmpty) return joinedRoomId;
+    // Skip rooms whose creator abandoned them. Nothing ever reaped these, so
+    // matchmaking would hand out a room that had been empty for days and the
+    // joiner would sit waiting for an opponent who was never coming.
+    final cutoff = DateTime.now().subtract(const Duration(minutes: 10));
+    final fresh = <QueryDocumentSnapshot>[];
+    final stale = <QueryDocumentSnapshot>[];
+    for (final d in snap.docs) {
+      if (d['player1Uid'] == uid) continue;
+      final created = (d.data() as Map<String, dynamic>)['createdAt'];
+      final at = created is Timestamp ? created.toDate() : null;
+      (at != null && at.isBefore(cutoff) ? stale : fresh).add(d);
+    }
 
-    final doc = available.first;
+    // Opportunistic cleanup: whoever comes looking clears a few corpses.
+    for (final d in stale.take(5)) {
+      unawaited(d.reference.delete().catchError((_) {}));
+    }
+
+    if (fresh.isEmpty) return joinedRoomId;
+
+    final doc = fresh.first;
 
     await _db.runTransaction((tx) async {
-      final fresh = await tx.get(doc.reference);
-      // Make sure it's still waiting and still not ours
-      if (!fresh.exists) return;
-      final data = fresh.data() as Map<String, dynamic>;
-      if (data['status'] != 'waiting' || data['player1Uid'] == uid) return;
+      // Reset on every attempt: a transaction body can run more than once, and
+      // an attempt that set this before bailing out on the second pass used to
+      // report a room we never actually joined — the player then waited in a
+      // match that had already been taken by someone else.
+      joinedRoomId = null;
 
-      joinedRoomId = doc.id;
+      final current = await tx.get(doc.reference);
+      if (!current.exists) return;
+      final data = current.data() as Map<String, dynamic>;
+      if (data['status'] != 'waiting' ||
+          data['player1Uid'] == uid ||
+          data['player2Uid'] != null) {
+        return;
+      }
+
       tx.update(doc.reference, {
         'status': 'playing',
         'player2Uid': uid,
         'player2Name': username,
       });
+      joinedRoomId = doc.id;
     });
 
     return joinedRoomId;
@@ -157,6 +184,21 @@ class MultiplayerService {
   }
 
   // ── Cleanup stale waiting rooms ────────────────────────────────────────────────
+
+  /// Deletes a room only while it is still waiting for an opponent.
+  ///
+  /// Cancelling the lobby used to delete unconditionally, which pulled the
+  /// room out from under a player who had joined in the same instant.
+  Future<void> deleteRoomIfStillWaiting(String roomId) async {
+    await _db.runTransaction((tx) async {
+      final ref = _rooms.doc(roomId);
+      final snap = await tx.get(ref);
+      if (!snap.exists) return;
+      final data = snap.data() as Map<String, dynamic>;
+      if (data['status'] != 'waiting' || data['player2Uid'] != null) return;
+      tx.delete(ref);
+    });
+  }
 
   Future<void> deleteRoom(String roomId) async {
     await _rooms.doc(roomId).delete();

@@ -8,14 +8,17 @@ import '../game/scoring.dart';
 import '../models/country.dart';
 import '../models/game_config.dart';
 import '../models/daily_quest.dart';
+import '../services/analytics_service.dart';
 import '../services/auth_service.dart';
+import '../services/daily_challenge_service.dart';
 import '../services/mistakes_provider.dart';
-import '../services/sound_service.dart';
+import '../services/haptics_service.dart';
 import '../services/user_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/flag_box.dart';
 import '../widgets/quest_popup.dart';
 import 'result_page.dart';
+import '../theme/app_icons.dart';
 
 class GamePage extends StatefulWidget {
   final List<Country> countries;
@@ -25,12 +28,22 @@ class GamePage extends StatefulWidget {
   /// When set (e.g. 'Africa'), ResultPage shows continent star rating.
   final String? continentName;
 
+  /// Pins the questions and their order. Set by the Daily Challenge so every
+  /// player answers the same flags; distractors still come from [countries].
+  final List<Country>? fixedQuestions;
+
+  /// `2026-08-12` when this run is today's Daily Challenge. Switches the header
+  /// and turns the result screen into the daily recap (streak, rank, no replay).
+  final String? dailyDayId;
+
   const GamePage({
     super.key,
     required this.countries,
     required this.config,
     this.onFinished,
     this.continentName,
+    this.fixedQuestions,
+    this.dailyDayId,
   });
 
   @override
@@ -65,10 +78,32 @@ class _GamePageState extends State<GamePage> with SingleTickerProviderStateMixin
 
   final TextEditingController _typeController = TextEditingController();
 
+  /// Wall-clock start, used as the Daily Challenge tie-breaker.
+  final Stopwatch _elapsed = Stopwatch();
+
+  /// _finishGame can be entered twice — the close button while a question timer
+  /// is about to fire, or a double-tap on the confirm dialog. Without this the
+  /// game is recorded twice: doubled score, two games played, quest progress
+  /// counted twice, and two result screens pushed.
+  bool _finishing = false;
+
+  /// Per-question outcome, in order — becomes the shareable 🟩/⬜ grid.
+  final List<bool> _outcomes = [];
+
   @override
   void initState() {
     super.initState();
-    _engine = GameEngine(widget.countries, widget.config);
+    _engine = GameEngine(
+      widget.countries,
+      widget.config,
+      fixedQuestions: widget.fixedQuestions,
+      dailyDayId: widget.dailyDayId,
+    );
+    _elapsed.start();
+    unawaited(AnalyticsService().gameStarted(
+      mode: widget.config.mode.name,
+      questionCount: widget.config.questionCount,
+    ));
     _nextRound();
   }
 
@@ -112,14 +147,7 @@ class _GamePageState extends State<GamePage> with SingleTickerProviderStateMixin
     });
   }
 
-  String _normalize(String input) {
-    String text = input.trim().toLowerCase();
-    text = text.replaceAll(RegExp(r'[أإآ]'), 'ا');
-    text = text.replaceAll('ة', 'ه');
-    text = text.replaceAll('ى', 'ي');
-    text = text.replaceAll(RegExp(r'\s+'), ' ');
-    return text;
-  }
+  bool get _isCapitals => widget.config.content == QuizContent.capitals;
 
   void _submitAnswer({
     bool? known,
@@ -132,7 +160,7 @@ class _GamePageState extends State<GamePage> with SingleTickerProviderStateMixin
 
     final mistakesProv = Provider.of<MistakesProvider>(context, listen: false);
     final l10n = AppLocalizations.of(context)!;
-    final sound = SoundService();
+    final haptics = HapticsService();
 
     bool correct = false;
     if (timeOut) {
@@ -140,17 +168,24 @@ class _GamePageState extends State<GamePage> with SingleTickerProviderStateMixin
     } else if (widget.config.mode == GameMode.practice) {
       correct = known == true;
     } else if (widget.config.choicesCount == 0 && typedText != null) {
-      final userInput = _normalize(typedText);
-      final answer = _normalize(_currentRound!.correctCountry.localizedName(context));
-      correct = userInput == answer;
+      if (_isCapitals) {
+        correct = typedCapitalMatches(_currentRound!.correctCountry, typedText);
+      } else {
+        final userInput = normalizeTypedAnswer(typedText);
+        final answer = normalizeTypedAnswer(
+            _currentRound!.correctCountry.localizedName(context));
+        correct = userInput == answer;
+      }
     } else {
       correct = selected!.cca2 == _currentRound!.correctCountry.cca2;
     }
 
+    _outcomes.add(correct);
+
     // Calculate points
     int points = 0;
     if (correct) {
-      sound.playCorrect();
+      haptics.correct();
       points = Scoring.calculate(
         streak: _streak,
         secondsLeft: _timeLeft,
@@ -161,7 +196,7 @@ class _GamePageState extends State<GamePage> with SingleTickerProviderStateMixin
       _correctCount++;
       _score += points;
     } else {
-      sound.playWrong();
+      haptics.wrong();
       _streak = 0;
     }
 
@@ -179,7 +214,11 @@ class _GamePageState extends State<GamePage> with SingleTickerProviderStateMixin
       _lastPoints = correct ? points : null;
       _showPointsPop = correct;
 
-      final correctName = _currentRound!.correctCountry.localizedName(context);
+      // In a capitals game the missed answer is the capital, not the country —
+      // the country was the question.
+      final correctName = _isCapitals
+          ? _currentRound!.correctCountry.localizedCapital(context)
+          : _currentRound!.correctCountry.localizedName(context);
       if (!correct && !timeOut) {
         _feedbackMessage = '${l10n.correctAnswerIs} $correctName';
       } else if (timeOut) {
@@ -195,11 +234,21 @@ class _GamePageState extends State<GamePage> with SingleTickerProviderStateMixin
     });
   }
 
-  Future<void> _finishGame() async {
+  /// [quit] marks an early exit via the close button rather than answering the
+  /// last question. It matters for the Daily Challenge: recording a quit would
+  /// consume the player's single attempt for the day and hand them a streak for
+  /// a game they never played.
+  Future<void> _finishGame({bool quit = false}) async {
+    if (_finishing) return;
+    _finishing = true;
+
+    // Stop anything that could re-enter while the async recording runs.
+    _timer?.cancel();
+    _advanceTimer?.cancel();
     final played = _questionIndex > _engine.totalQuestions
         ? _engine.totalQuestions
         : _questionIndex - 1;
-    SoundService().playSuccess();
+    HapticsService().success();
 
     // Calculate continent stars BEFORE async work, so we can pass to ResultPage
     int? continentStars;
@@ -208,8 +257,23 @@ class _GamePageState extends State<GamePage> with SingleTickerProviderStateMixin
       continentStars = accuracy >= 0.9 ? 3 : accuracy >= 0.7 ? 2 : accuracy >= 0.5 ? 1 : 0;
     }
 
-    final newAchievements = await _recordGameAchievements(played);
+    _elapsed.stop();
+    // A game abandoned before a single answer is not a game: recording it
+    // handed out quest progress and counted toward the 50-game achievement,
+    // which made both farmable by starting and quitting on repeat.
+    final newAchievements =
+        played > 0 ? await _recordGameAchievements(played) : <String>[];
+    if (!quit) {
+      unawaited(AnalyticsService().gameFinished(
+        mode: widget.config.mode.name,
+        score: _score,
+        correct: _correctCount,
+        total: _engine.totalQuestions,
+      ));
+    }
     widget.onFinished?.call(_score, _correctCount);
+
+    final daily = quit ? null : await _recordDailyResult(played);
 
     if (!mounted) return;
     Navigator.pushReplacement(
@@ -224,20 +288,86 @@ class _GamePageState extends State<GamePage> with SingleTickerProviderStateMixin
           newlyUnlockedAchievements: newAchievements,
           continentName: widget.continentName,
           continentEarnedStars: continentStars,
-          onPlayAgain: (ctx) => Navigator.pushReplacement(
-            ctx,
-            MaterialPageRoute(
-              builder: (_) => GamePage(
-                countries: widget.countries,
-                config: widget.config,
-                continentName: widget.continentName,
-                onFinished: widget.onFinished,
-              ),
-            ),
-          ),
+          dailyStreak: daily?.streak,
+          dailyRank: daily?.rank,
+          // The daily challenge is one attempt a day, so there is nothing to
+          // replay — the result screen shows the board instead.
+          onPlayAgain: widget.dailyDayId != null
+              ? null
+              : (ctx) => Navigator.pushReplacement(
+                    ctx,
+                    MaterialPageRoute(
+                      builder: (_) => GamePage(
+                        countries: widget.countries,
+                        config: widget.config,
+                        continentName: widget.continentName,
+                        onFinished: widget.onFinished,
+                      ),
+                    ),
+                  ),
         ),
       ),
     );
+  }
+
+  /// Saves a Daily Challenge run and, when signed in, publishes it to the day's
+  /// board. Returns null for ordinary games.
+  /// [rank] is null when the player is signed out — the result screen shows
+  /// the sign-in prompt for that case, and a resolved-null Future instead
+  /// silently rendered "saved on this device" and hid the best sign-up ask in
+  /// the app.
+  Future<({int streak, Future<int?>? rank})?> _recordDailyResult(int played) async {
+    final dayId = widget.dailyDayId;
+    if (dayId == null) return null;
+
+    final service = context.read<DailyChallengeService>();
+    final result = DailyResult(
+      dayId: dayId,
+      score: _score,
+      correct: _correctCount,
+      total: _engine.totalQuestions,
+      elapsedMs: _elapsed.elapsedMilliseconds,
+      results: List.unmodifiable(_outcomes),
+    );
+
+    final streak = await service.recordResult(result);
+
+    if (!mounted) return (streak: streak, rank: null);
+
+    final auth = context.read<AuthService>();
+    final uid = auth.uid;
+    if (uid == null) return (streak: streak, rank: null);
+
+    // The streak lives on the Daily Challenge, so this is the only place that
+    // advances the stored streak and the streak badges. Ordinary quizzes,
+    // Speed and Continent battles deliberately do not.
+    final userSvc = UserService();
+    final serverStreak = await userSvc.updateStreak(uid);
+    // The local streak knows about purchased freezes bridging missed days;
+    // the Firestore one does not and resets. Badges must honor the bridge
+    // the player paid for, so gate on whichever streak is longer.
+    final badgeStreak = streak > serverStreak ? streak : serverStreak;
+    if (badgeStreak >= 3) await userSvc.unlockAchievement(uid, 'streak_3');
+    if (badgeStreak >= 7) await userSvc.unlockAchievement(uid, 'streak_7');
+    if (badgeStreak >= 30) await userSvc.unlockAchievement(uid, 'streak30');
+
+    final dailyDone =
+        await userSvc.updateQuestProgress(uid, QuestType.dailyChallenge, 1);
+    if (dailyDone.isNotEmpty && mounted) {
+      final todayQuests = QuestDefinitions.getForToday();
+      QuestPopup.showAll(
+          context, todayQuests.where((q) => dailyDone.contains(q.id)).toList());
+    }
+    if (!mounted) return (streak: streak, rank: null);
+
+    // Deliberately not awaited: the result screen shows immediately and fills
+    // the rank in when the network answers.
+    final rank = service.submitToBoard(
+      result: result,
+      uid: uid,
+      username: auth.displayName ?? 'Player',
+    );
+    return (streak: streak, rank: rank);
   }
 
   /// Records game result and achievements, returns list of newly unlocked achievement IDs.
@@ -250,7 +380,8 @@ class _GamePageState extends State<GamePage> with SingleTickerProviderStateMixin
     // Count as "won" if the player answered at least 60% correctly (2+ stars)
     final won = played > 0 && (_correctCount / played) >= 0.6;
     await userSvc.recordGameResult(uid: uid, score: _score, won: won);
-    final streak = await userSvc.updateStreak(uid);
+    // No streak here: the streak belongs to the Daily Challenge alone, so an
+    // ordinary quiz must not extend it. See _recordDailyResult.
     // Quest updates
     final completedQuests = <DailyQuest>[];
 
@@ -268,6 +399,33 @@ class _GamePageState extends State<GamePage> with SingleTickerProviderStateMixin
           todayQuests.where((q) => answerCompleted.contains(q.id)));
       }
     }
+    if (_maxStreak >= 10) {
+      final streakCompleted =
+          await userSvc.updateQuestProgress(uid, QuestType.answerStreak, 1);
+      if (streakCompleted.isNotEmpty) {
+        final todayQuests = QuestDefinitions.getForToday();
+        completedQuests.addAll(
+            todayQuests.where((q) => streakCompleted.contains(q.id)));
+      }
+    }
+    if (_score >= 800) {
+      final scoreCompleted =
+          await userSvc.updateQuestProgress(uid, QuestType.scoreInGame, 1);
+      if (scoreCompleted.isNotEmpty) {
+        final todayQuests = QuestDefinitions.getForToday();
+        completedQuests.addAll(
+            todayQuests.where((q) => scoreCompleted.contains(q.id)));
+      }
+    }
+    if (_isCapitals) {
+      final capitalsCompleted =
+          await userSvc.updateQuestProgress(uid, QuestType.capitalsGames, 1);
+      if (capitalsCompleted.isNotEmpty) {
+        final todayQuests = QuestDefinitions.getForToday();
+        completedQuests.addAll(
+            todayQuests.where((q) => capitalsCompleted.contains(q.id)));
+      }
+    }
 
     // Show quest completion popups after all async work, before returning
     if (completedQuests.isNotEmpty && mounted) {
@@ -283,9 +441,12 @@ class _GamePageState extends State<GamePage> with SingleTickerProviderStateMixin
     // Perfect score — every question answered correctly
     if (played > 0 && _correctCount == played) await tryUnlock('perfect_score');
 
-    // Streak achievements
-    if (streak >= 3) await tryUnlock('streak_3');
-    if (streak >= 7) await tryUnlock('streak_7');
+    if (_maxStreak >= 15) await tryUnlock('streak_master');
+
+    if (_isCapitals) {
+      final capitalsTotal = await userSvc.incrementCapitalsGames(uid);
+      if (capitalsTotal >= 10) await tryUnlock('capital_scholar');
+    }
 
     // World master
     if (_engine.totalQuestions >= widget.countries.length && widget.countries.length > 200) {
@@ -295,6 +456,7 @@ class _GamePageState extends State<GamePage> with SingleTickerProviderStateMixin
     // Quiz master: 50 games played
     final profile = await userSvc.getProfile(uid);
     if ((profile?.gamesPlayed ?? 0) >= 50) await tryUnlock('quiz_master');
+    if ((profile?.gamesPlayed ?? 0) >= 100) await tryUnlock('games100');
 
     // Review cleared
     if (widget.config.isReviewMode) {
@@ -308,7 +470,14 @@ class _GamePageState extends State<GamePage> with SingleTickerProviderStateMixin
 
   Future<bool> _onWillPop() async {
     final l10n = AppLocalizations.of(context)!;
-    return await showDialog<bool>(
+
+    // Freeze the clock while the dialog is up: it used to keep ticking, so a
+    // question could time out and advance underneath the confirmation. It is
+    // restarted below if the player decides to carry on.
+    final wasRunning = _timer?.isActive ?? false;
+    _timer?.cancel();
+
+    final quit = await showDialog<bool>(
           context: context,
           builder: (ctx) => AlertDialog(
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
@@ -327,6 +496,11 @@ class _GamePageState extends State<GamePage> with SingleTickerProviderStateMixin
           ),
         ) ??
         false;
+
+    // Carrying on: give the question its clock back, or it would sit at the
+    // frozen number forever and never time out.
+    if (!quit && wasRunning && mounted && !_answered) _startTimer();
+    return quit;
   }
 
   double get _timerProgress {
@@ -351,11 +525,11 @@ class _GamePageState extends State<GamePage> with SingleTickerProviderStateMixin
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
         if (await _onWillPop() && context.mounted) {
-          _finishGame();
+          _finishGame(quit: true);
         }
       },
       child: Scaffold(
-        backgroundColor: AppColors.background,
+        backgroundColor: AppColors.bgOf(context),
         body: Column(
           children: [
             // ── Timer bar (full width, very top) ─────────────
@@ -365,7 +539,7 @@ class _GamePageState extends State<GamePage> with SingleTickerProviderStateMixin
                 height: 4,
                 child: LinearProgressIndicator(
                   value: _timerProgress,
-                  backgroundColor: Colors.grey.shade200,
+                  backgroundColor: AppColors.borderOf(context),
                   valueColor: AlwaysStoppedAnimation<Color>(_timerColor),
                   minHeight: 4,
                 ),
@@ -382,10 +556,10 @@ class _GamePageState extends State<GamePage> with SingleTickerProviderStateMixin
                     // Back / close
                     IconButton(
                       icon: const Icon(Icons.close_rounded, size: 22),
-                      color: Colors.black54,
+                      color: AppColors.inkSoftOf(context),
                       onPressed: () async {
                         if (await _onWillPop() && context.mounted) {
-                          _finishGame();
+                          _finishGame(quit: true);
                         }
                       },
                     ),
@@ -397,10 +571,10 @@ class _GamePageState extends State<GamePage> with SingleTickerProviderStateMixin
                         children: [
                           Text(
                             '${_questionIndex > _engine.totalQuestions ? _engine.totalQuestions : _questionIndex} / ${_engine.totalQuestions}',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
-                              color: Colors.black54,
+                              color: AppColors.inkSoftOf(context),
                             ),
                           ),
                           const SizedBox(height: 4),
@@ -408,7 +582,7 @@ class _GamePageState extends State<GamePage> with SingleTickerProviderStateMixin
                             borderRadius: BorderRadius.circular(4),
                             child: LinearProgressIndicator(
                               value: (_questionIndex - 1) / _engine.totalQuestions,
-                              backgroundColor: Colors.grey.shade200,
+                              backgroundColor: AppColors.borderOf(context),
                               valueColor: const AlwaysStoppedAnimation(AppColors.primary),
                               minHeight: 4,
                             ),
@@ -429,7 +603,7 @@ class _GamePageState extends State<GamePage> with SingleTickerProviderStateMixin
                         ),
                         child: Row(
                           children: [
-                            const Text('🔥', style: TextStyle(fontSize: 12)),
+                            const Icon(AppIcons.streak, size: 13, color: AppColors.warning),
                             const SizedBox(width: 3),
                             Text(
                               '$_streak',
@@ -500,6 +674,7 @@ class _GamePageState extends State<GamePage> with SingleTickerProviderStateMixin
 
                     // Flag
                     _FlagCard(
+                      asset: _currentRound!.correctCountry.flagAsset,
                       url: _currentRound!.correctCountry.flagUrl,
                       countryKey: _currentRound!.correctCountry.cca2,
                       pointsPop: _showPointsPop ? _lastPoints : null,
@@ -510,8 +685,43 @@ class _GamePageState extends State<GamePage> with SingleTickerProviderStateMixin
 
                     const SizedBox(height: 14),
 
-                    // Hints
-                    if (widget.config.showRegionHint || widget.config.showCapitalHint)
+                    // Capitals prompt: the flag alone is ambiguous when the
+                    // answer is a city, so the country is named outright.
+                    if (_isCapitals)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 14),
+                        child: Column(
+                          children: [
+                            Text(
+                              _currentRound!.correctCountry
+                                  .localizedName(context),
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 22,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.inkOf(context),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              l10n.capitalQuestion(_currentRound!
+                                  .correctCountry
+                                  .localizedName(context)),
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.inkSoftOf(context),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+
+                    // Hints. The capital hint would BE the answer in a
+                    // capitals game, so it only shows for flags.
+                    if (widget.config.showRegionHint ||
+                        (widget.config.showCapitalHint && !_isCapitals))
                       Padding(
                         padding: const EdgeInsets.only(bottom: 14),
                         child: Row(
@@ -522,12 +732,15 @@ class _GamePageState extends State<GamePage> with SingleTickerProviderStateMixin
                                 icon: Icons.public_rounded,
                                 value: _currentRound!.correctCountry.localizedRegion(context),
                               ),
-                            if (widget.config.showRegionHint && widget.config.showCapitalHint)
+                            if (widget.config.showRegionHint &&
+                                widget.config.showCapitalHint &&
+                                !_isCapitals)
                               const SizedBox(width: 8),
-                            if (widget.config.showCapitalHint)
+                            if (widget.config.showCapitalHint && !_isCapitals)
                               _HintPill(
                                 icon: Icons.location_city_rounded,
-                                value: _currentRound!.correctCountry.capital,
+                                value: _currentRound!.correctCountry
+                                    .localizedCapital(context),
                               ),
                           ],
                         ),
@@ -546,6 +759,7 @@ class _GamePageState extends State<GamePage> with SingleTickerProviderStateMixin
                         controller: _typeController,
                         answered: _answered,
                         l10n: l10n,
+                        hint: _isCapitals ? l10n.typeCapitalAnswer : l10n.typeAnswer,
                         onSubmit: (val) => _submitAnswer(typedText: val),
                       )
                     else
@@ -554,6 +768,7 @@ class _GamePageState extends State<GamePage> with SingleTickerProviderStateMixin
                         correct: _currentRound!.correctCountry,
                         answered: _answered,
                         selected: _selectedOption,
+                        showCapitals: _isCapitals,
                         onTap: (opt) => _submitAnswer(selected: opt),
                       ),
 
@@ -579,12 +794,19 @@ class _GamePageState extends State<GamePage> with SingleTickerProviderStateMixin
 // ─── Flag Card with points pop ────────────────────────────────────────────────
 
 class _FlagCard extends StatelessWidget {
+  /// The bundled image. Every other screen already paints from the bundle; this
+  /// one was still going to the CDN, so the main quiz was the one place that
+  /// needed a connection and flashed a spinner between questions.
+  final String asset;
+
+  /// Kept only as the fallback for a country whose asset is missing.
   final String url;
   final String countryKey;
   final int? pointsPop;
   final String? streakLabel;
 
   const _FlagCard({
+    required this.asset,
     required this.url,
     required this.countryKey,
     this.pointsPop,
@@ -609,7 +831,12 @@ class _FlagCard extends StatelessWidget {
           ),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(22),
-            child: FlagBox(url: url, height: 190),
+            child: FlagBox(
+              asset: asset,
+              url: url,
+              height: 190,
+              semanticLabel: AppLocalizations.of(context)!.flagToIdentify,
+            ),
           ),
         )
             .animate(key: ValueKey(countryKey))
@@ -665,6 +892,10 @@ class _ChoiceGrid extends StatelessWidget {
   final Country correct;
   final bool answered;
   final Country? selected;
+
+  /// Capitals games label the same tiles with capital names instead of
+  /// country names — everything else about the grid is identical.
+  final bool showCapitals;
   final void Function(Country) onTap;
 
   const _ChoiceGrid({
@@ -672,92 +903,135 @@ class _ChoiceGrid extends StatelessWidget {
     required this.correct,
     required this.answered,
     required this.selected,
+    this.showCapitals = false,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: options.asMap().entries.map((e) {
-        final i = e.key;
-        final opt = e.value;
+    // Five or more answers stacked full-width run off the bottom of the screen,
+    // so wider sets pair up two to a row. Four or fewer stay full-width, where
+    // the longer names ("Saint Vincent and the Grenadines") still fit on one line.
+    final twoPerRow = options.length > 4;
 
-        Color bg = Colors.white;
-        Color border = Colors.grey.shade200;
-        Color textColor = Colors.black87;
-        Widget? trailingIcon;
+    final tiles = options.asMap().entries.map((e) {
+      final tile = _buildOption(context, e.key, e.value);
+      return twoPerRow ? tile : SizedBox(width: double.infinity, child: tile);
+    }).toList();
 
-        if (answered) {
-          if (opt.cca2 == correct.cca2) {
-            bg = AppColors.successLight;
-            border = AppColors.success;
-            textColor = AppColors.success;
-            trailingIcon = const Icon(Icons.check_circle_rounded,
-                color: AppColors.success, size: 20);
-          } else if (opt.cca2 == selected?.cca2) {
-            bg = AppColors.errorLight;
-            border = AppColors.error;
-            textColor = AppColors.error;
-            trailingIcon = const Icon(Icons.cancel_rounded,
-                color: AppColors.error, size: 20);
-          } else {
-            bg = Colors.grey.shade50;
-            border = Colors.grey.shade200;
-            textColor = Colors.grey.shade400;
-          }
-        }
+    if (!twoPerRow) {
+      return Column(children: tiles);
+    }
 
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: GestureDetector(
-            onTap: answered ? null : () => onTap(opt),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 220),
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
-              decoration: BoxDecoration(
-                color: bg,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: border, width: answered ? 1.5 : 1),
-                boxShadow: answered
-                    ? null
-                    : [
-                        BoxShadow(
-                          color: Colors.black.withOpacity(0.04),
-                          blurRadius: 6,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      opt.localizedName(context),
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: textColor,
-                      ),
+    final rows = <Widget>[];
+    for (var i = 0; i < tiles.length; i += 2) {
+      // IntrinsicHeight, not a bare stretch: the row sits inside a scrollable
+      // column, so `stretch` alone asks for infinite height and trips a
+      // BoxConstraints assertion the moment a game uses more than 4 choices.
+      rows.add(IntrinsicHeight(
+        child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: tiles[i]),
+          const SizedBox(width: 10),
+          if (i + 1 < tiles.length)
+            Expanded(child: tiles[i + 1])
+          else
+            const Expanded(child: SizedBox.shrink()),
+        ],
+      )));
+    }
+    return Column(children: rows);
+  }
+
+  Widget _buildOption(BuildContext context, int i, Country opt) {
+    final twoPerRow = options.length > 4;
+
+    Color bg = AppColors.surfaceOf(context);
+    Color border = AppColors.borderOf(context);
+    Color textColor = AppColors.inkOf(context);
+    Widget? trailingIcon;
+
+    if (answered) {
+      if (opt.cca2 == correct.cca2) {
+        bg = AppColors.successLight;
+        border = AppColors.success;
+        textColor = AppColors.success;
+        trailingIcon = const Icon(Icons.check_circle_rounded,
+            color: AppColors.success, size: 20);
+      } else if (opt.cca2 == selected?.cca2) {
+        bg = AppColors.errorLight;
+        border = AppColors.error;
+        textColor = AppColors.error;
+        trailingIcon = const Icon(Icons.cancel_rounded,
+            color: AppColors.error, size: 20);
+      } else {
+        bg = AppColors.surfaceVariantOf(context);
+        border = AppColors.borderOf(context);
+        textColor = AppColors.inkSoftOf(context);
+      }
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: GestureDetector(
+        onTap: answered ? null : () => onTap(opt),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          padding: EdgeInsets.symmetric(
+            horizontal: twoPerRow ? 12 : 18,
+            vertical: 15,
+          ),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: border, width: answered ? 1.5 : 1),
+            boxShadow: answered
+                ? null
+                : [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.04),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  showCapitals
+                      ? opt.localizedCapital(context)
+                      : opt.localizedName(context),
+                  // Paired tiles are half as wide, so a long country name gets
+                  // a second line rather than being clipped.
+                  maxLines: twoPerRow ? 2 : 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTheme.fit(
+                    context,
+                    TextStyle(
+                      fontSize: twoPerRow ? 14 : 15,
+                      fontWeight: FontWeight.w600,
+                      color: textColor,
                     ),
                   ),
-                  if (trailingIcon != null) trailingIcon,
-                ],
+                ),
               ),
-            ),
+              if (trailingIcon != null) trailingIcon,
+            ],
+          ),
+        ),
+      )
+          .animate()
+          .fadeIn(
+            delay: Duration(milliseconds: answered ? 0 : 40 + i * 55),
+            duration: 280.ms,
           )
-              .animate()
-              .fadeIn(
-                delay: Duration(milliseconds: answered ? 0 : 40 + i * 55),
-                duration: 280.ms,
-              )
-              .slideY(
-                begin: answered ? 0 : 0.12,
-                end: 0,
-                delay: Duration(milliseconds: answered ? 0 : 40 + i * 55),
-              ),
-        );
-      }).toList(),
+          .slideY(
+            begin: answered ? 0 : 0.12,
+            end: 0,
+            delay: Duration(milliseconds: answered ? 0 : 40 + i * 55),
+          ),
     );
   }
 }
@@ -853,12 +1127,14 @@ class _TypeInput extends StatelessWidget {
   final TextEditingController controller;
   final bool answered;
   final AppLocalizations l10n;
+  final String hint;
   final void Function(String) onSubmit;
 
   const _TypeInput({
     required this.controller,
     required this.answered,
     required this.l10n,
+    required this.hint,
     required this.onSubmit,
   });
 
@@ -870,7 +1146,7 @@ class _TypeInput extends StatelessWidget {
         TextField(
           controller: controller,
           decoration: InputDecoration(
-            hintText: l10n.typeAnswer,
+            hintText: hint,
             prefixIcon: const Icon(Icons.keyboard_alt_outlined, color: AppColors.primary),
             suffixIcon: IconButton(
               icon: const Icon(Icons.send_rounded, color: AppColors.primary),
@@ -930,7 +1206,13 @@ class _FactCard extends StatelessWidget {
           // Small flag thumbnail
           ClipRRect(
             borderRadius: BorderRadius.circular(6),
-            child: FlagBox(url: country.flagUrl, height: 40, width: 60),
+            child: FlagBox(
+              asset: country.flagAsset,
+              height: 40,
+              width: 60,
+              semanticLabel: AppLocalizations.of(context)!
+                  .flagOfCountry(country.localizedName(context)),
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -965,7 +1247,7 @@ class _FactCard extends StatelessWidget {
                     const Icon(Icons.location_city_rounded, size: 13, color: AppColors.error),
                     const SizedBox(width: 4),
                     Text(
-                      country.capital,
+                      country.localizedCapital(context),
                       style: TextStyle(
                         color: AppColors.error.withOpacity(0.8),
                         fontSize: 12,

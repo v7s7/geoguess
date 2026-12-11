@@ -43,3 +43,11 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Release credentials (issuer id / key id). Never commit.
+scripts/release.env
+
+# Backup 2026-12-11: Firebase config, test deps, hosting cache
+macos/Runner/GoogleService-Info.plist
+test/rules/node_modules/
+.firebase/

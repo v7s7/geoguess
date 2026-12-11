@@ -56,7 +56,6 @@
   "typeAnswer": "اكتب اسم الدولة",
   "submit": "إرسال",
   "typeMode": "وضع الكتابة (بدون خيارات)",
-
   "onlineMatch": "مباراة أونلاين",
   "onlineMatchDesc": "العب 20 علماً ضد لاعب عشوائي\n10 خيارات لكل سؤال",
   "findMatch": "ابحث عن لاعب",
@@ -64,13 +63,12 @@
   "findingBestMatch": "جاري إيجاد أفضل تطابق لك",
   "waitingForPlayer": "في انتظار لاعب...",
   "roomCreated": "تم إنشاء الغرفة! انتظر قليلاً.",
-  "youWon": "🏆 فزت!",
-  "youLost": "😔 خسرت",
+  "youWon": "فزت!",
+  "youLost": "خسرت",
   "waitingForOpponentFinish": "في انتظار انتهاء الخصم...",
   "youLabel": "أنت",
   "opponent": "الخصم",
   "connectionError": "خطأ في الاتصال. تحقق من الإنترنت وحاول مجدداً.",
-
   "gameModes": "أوضاع اللعب",
   "speedMode": "سرعة",
   "battleMode": "معركة",
@@ -79,22 +77,20 @@
   "online": "أونلاين",
   "unlockAllFlags": "افتح جميع الأعلام (250+)",
   "oneTimePurchase": "شراء لمرة واحدة",
-
   "timesUp": "⏱ انتهى الوقت!",
   "playAgain": "العب مجدداً",
   "correct": "صحيح",
   "bestStreak": "أفضل تتالي",
   "accuracy": "الدقة",
-  "outstanding": "ممتاز! 🏆",
-  "greatJob": "عمل رائع! 🎉",
-  "goodEffort": "جهد جيد! 💪",
-  "keepPracticing": "استمر في التدريب! 📚",
+  "outstanding": "ممتاز!",
+  "greatJob": "عمل رائع!",
+  "goodEffort": "جهد جيد!",
+  "keepPracticing": "استمر في التدريب!",
   "speedModeDesc": "أجب على أكبر عدد من الأعلام في 60 ثانية!",
   "speedModeHint": "4 خيارات · تغذية راجعة فورية · بدون انتظار",
-
   "dailyQuests": "المهام اليومية",
   "shop": "المتجر",
-  "eloRank": "تصنيف ELO",
+  "eloRank": "تصنيف إيلو",
   "globalScore": "النقاط العالمية",
   "difficulty": "الصعوبة",
   "questComplete": "اكتملت المهمة!",
@@ -104,5 +100,460 @@
   "today": "اليوم",
   "equipped": "مجهز",
   "notEnoughCoins": "عملات غير كافية",
-  "eloTitle": "تقييم ELO"
+  "eloTitle": "تقييم ELO",
+  "compete": "تنافس",
+  "friends": "الأصدقاء",
+  "signInToCompete": "سجّل الدخول للمنافسة",
+  "dailyChallenge": "تحدي اليوم",
+  "dailyChallengeTagline": "نفس الـ10 أعلام للجميع · محاولة واحدة يوميًا",
+  "playToday": "العب اليوم",
+  "doneToday": "تم اليوم",
+  "dayStreak": "يوم متتالي",
+  "playedToday": "لعبوا اليوم",
+  "yourBest": "أفضل نتيجة",
+  "flags": "علم",
+  "noTimer": "بدون مؤقت",
+  "moreOptions": "خيارات إضافية",
+  "quickPlayHint": "يبدأ بإعداداتك الأخيرة",
+  "easy": "سهل",
+  "medium": "متوسط",
+  "hard": "صعب",
+  "quizModeHint": "اختر العلم الصحيح",
+  "practiceModeHint": "تعلّم على راحتك",
+  "easyHint": "أعلام مشهورة",
+  "mediumHint": "تحدٍ متوسط",
+  "hardHint": "أعلام نادرة",
+  "allHint": "كل الدول",
+  "poolLabel": "في هذه المجموعة",
+  "answerStyle": "طريقة الإجابة",
+  "multipleChoice": "اختيار متعدد",
+  "typeTheName": "اكتب الاسم",
+  "typeTheNameHint": "ستكتب اسم الدولة بنفسك",
+  "quizContent": "نوع الاختبار",
+  "contentFlags": "الأعلام",
+  "contentCapitals": "العواصم",
+  "capitalQuestion": "ما عاصمة {country}؟",
+  "@capitalQuestion": {
+    "placeholders": {
+      "country": {
+        "type": "String"
+      }
+    }
+  },
+  "typeCapitalAnswer": "اكتب اسم العاصمة",
+  "length": "عدد الأسئلة",
+  "todaysChallenge": "تحدي اليوم",
+  "secondsShort": "ث",
+  "accept": "قبول",
+  "decline": "رفض",
+  "addFriend": "إضافة صديق",
+  "challenge": "تحدَّ",
+  "challengeAFriend": "تحدَّ صديقًا",
+  "continentBattles": "معارك القارات",
+  "masterEveryRegion": "أتقن كل منطقة!",
+  "createAccount": "إنشاء حساب",
+  "signIn": "تسجيل الدخول",
+  "signOut": "تسجيل الخروج",
+  "skip": "تخطٍ",
+  "equip": "تجهيز",
+  "goHome": "الصفحة الرئيسية",
+  "rematch": "إعادة المباراة",
+  "pending": "قيد الانتظار",
+  "requests": "الطلبات",
+  "progress": "التقدّم",
+  "soundEffects": "المؤثرات الصوتية",
+  "hapticFeedback": "الاهتزاز",
+  "unlockedExclaim": "تم الفتح!",
+  "enterExactUsername": "اكتب اسم المستخدم بالضبط…",
+  "noPlayersYet": "لا يوجد لاعبون بعد. كن الأول!",
+  "noEloDataYet": "لا توجد بيانات تصنيف بعد.",
+  "wantsToBeFriends": "يريد أن يكون صديقك",
+  "premiumWelcome": "أهلًا بك في النسخة المميزة! تم فتح كل الأعلام!",
+  "points": "نقطة",
+  "games": "مباراة",
+  "wins": "فوز",
+  "rankNumber": "الترتيب #{rank}",
+  "@rankNumber": {
+    "placeholders": {
+      "rank": {
+        "type": "int"
+      }
+    }
+  },
+  "questionShort": "س",
+  "failedToLoad": "تعذّر التحميل",
+  "failedToStartGame": "تعذّر بدء اللعبة",
+  "failedToSendChallenge": "تعذّر إرسال التحدي",
+  "achievementUnlocked": "إنجاز جديد: {title}",
+  "@achievementUnlocked": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "itemEquipped": "تم تجهيز {item}",
+  "@itemEquipped": {
+    "placeholders": {
+      "item": {
+        "type": "String"
+      }
+    }
+  },
+  "itemPurchased": "تم شراء {item}",
+  "@itemPurchased": {
+    "placeholders": {
+      "item": {
+        "type": "String"
+      }
+    }
+  },
+  "notEnoughCoinsFor": "عملات غير كافية! تحتاج {price} عملة.",
+  "@notEnoughCoinsFor": {
+    "placeholders": {
+      "price": {
+        "type": "int"
+      }
+    }
+  },
+  "declinedYourChallenge": "{name} رفض تحديك.",
+  "@declinedYourChallenge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "lastUsed": "آخر إعداد",
+  "flagsCount": "{count, plural, =0{لا أعلام} =1{علم واحد} =2{علمان} few{{count} أعلام} many{{count} علمًا} other{{count} علم}}",
+  "@flagsCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "quizQuestionsCount": "{count, plural, =0{لا أسئلة} =1{سؤال واحد} =2{سؤالان} few{{count} أسئلة} many{{count} سؤالًا} other{{count} سؤال}}",
+  "@quizQuestionsCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "achievementsUnlockedCount": "{count, plural, =1{تم فتح إنجاز!} =2{تم فتح إنجازين!} few{تم فتح إنجازات!} other{تم فتح إنجازات!}}",
+  "@achievementsUnlockedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "playTagline": "اختر كم علمًا وما مدى الصعوبة",
+  "speedTagline": "خمّن أكبر عدد في 60 ثانية",
+  "battleTagline": "أنهِ قارة واحدة في كل مرة",
+  "learnTagline": "شاهد كل علم مع اسم دولته",
+  "moreModes": "أوضاع أخرى",
+  "startShort": "ابدأ",
+  "otherGames": "ألعاب أخرى",
+  "continentsMode": "القارات",
+  "learnMode": "تعلّم",
+  "welcomeBack": "أهلًا بعودتك!",
+  "signInSubtitle": "سجّل الدخول لحفظ تقدّمك",
+  "noAccountYet": "ليس لديك حساب؟",
+  "signUp": "إنشاء حساب",
+  "joinCommunity": "انضم إلى مجتمع GeoGuess",
+  "enterValidEmail": "أدخل بريدًا إلكترونيًا صحيحًا",
+  "minChars6": "6 أحرف على الأقل",
+  "minChars3": "3 أحرف على الأقل",
+  "maxChars20": "20 حرفًا كحد أقصى",
+  "usernameCharsOnly": "أحرف وأرقام وشرطة سفلية فقط",
+  "usernameAvailable": "اسم المستخدم متاح",
+  "usernameTaken": "اسم المستخدم محجوز",
+  "passwordMin6": "كلمة المرور (6 أحرف على الأقل)",
+  "errEmailInUse": "هذا البريد مسجّل بالفعل. سجّل الدخول بدلًا من ذلك.",
+  "errInvalidEmail": "أدخل بريدًا إلكترونيًا صحيحًا.",
+  "errWeakPassword": "يجب ألا تقل كلمة المرور عن 6 أحرف.",
+  "errWrongCredentials": "البريد الإلكتروني أو كلمة المرور غير صحيحة.",
+  "errTooManyRequests": "محاولات كثيرة. حاول لاحقًا.",
+  "errNetwork": "خطأ في الشبكة. تحقّق من اتصالك وحاول مجددًا.",
+  "errAuthGeneric": "فشل تسجيل الدخول. حاول مجددًا.",
+  "errAuthUnavailable": "خدمة الحساب غير متاحة حاليًا.",
+  "errUsernameTakenPickAnother": "اسم المستخدم محجوز. اختر اسمًا آخر.",
+  "errUsernameJustTaken": "تم حجز الاسم للتو. أنت مسجّل الدخول — اختر اسمًا جديدًا من ملفك.",
+  "findPlayers": "ابحث عن لاعبين",
+  "noFriendsYet": "لا أصدقاء بعد",
+  "noFriendsHint": "استخدم «ابحث عن لاعبين» لإضافة أصدقاء",
+  "waitingForResponse": "بانتظار الرد…",
+  "challengeSent": "تم إرسال التحدي",
+  "removeFriend": "إزالة صديق",
+  "noUserFound": "لا يوجد مستخدم بهذا الاسم.",
+  "thatsYou": "هذا أنت!",
+  "alreadyFriends": "أصدقاء بالفعل",
+  "requestSent": "تم إرسال الطلب",
+  "geoGuessPlayer": "لاعب GeoGuess",
+  "noPendingRequests": "لا طلبات معلّقة",
+  "requestsAppearHere": "ستظهر طلبات الصداقة هنا",
+  "itsADraw": "تعادل!",
+  "timeRanOut": "انتهى الوقت!",
+  "timesUpWaiting": "انتهى وقتك! بانتظار الخصم…",
+  "challengingYou": "يتحداك في مواجهة من 20 علمًا!",
+  "streakStarted": "بدأت السلسلة",
+  "dayStreakCount": "سلسلة {count} يوم",
+  "@dayStreakCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "signInToCompare": "سجّل الدخول لمقارنة نتيجتك بالآخرين",
+  "findingYourPlace": "جارٍ تحديد ترتيبك…",
+  "scoreSavedLocally": "تم حفظ النتيجة على هذا الجهاز",
+  "youPlacedToday": "ترتيبك اليوم #{rank}",
+  "@youPlacedToday": {
+    "placeholders": {
+      "rank": {
+        "type": "int"
+      }
+    }
+  },
+  "mastered": "أتقنتها!",
+  "goodJob": "أحسنت!",
+  "keepGoing": "واصل!",
+  "tryAgain": "حاول مجددًا",
+  "battleResult": "نتيجة معركة {continent}",
+  "@battleResult": {
+    "placeholders": {
+      "continent": {
+        "type": "String"
+      }
+    }
+  },
+  "correctOfTotalFlags": "{correct} / {total} علم",
+  "@correctOfTotalFlags": {
+    "placeholders": {
+      "correct": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "cosmeticShop": "متجر التزيين",
+  "shopHint": "استخدم عملاتك لفتح إطارات الصورة",
+  "powerUps": "التعزيزات",
+  "streakFreeze": "تجميد السلسلة",
+  "streakFreezeDesc": "يحمي سلسلتك اليومية عند تفويت يوم واحد",
+  "freezeOwnedCount": "لديك {count}/{max}",
+  "@freezeOwnedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "purchaseFailed": "تعذّر إتمام الشراء. تحقق من اتصالك وحاول مرة أخرى.",
+  "restorePurchase": "استعادة الشراء",
+  "@oneTimePurchase": {
+    "placeholders": {
+      "price": {
+        "type": "String"
+      }
+    }
+  },
+  "noSubscription": "بدون اشتراك. ادفع مرة واحدة وامتلكها للأبد.",
+  "speedHighScore": "أفضل نتيجة سرعة",
+  "coinsCount": "{count} عملة",
+  "@coinsCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "productNotFound": "المنتج غير متوفر. تواصل مع الدعم.",
+  "iapUnavailable": "الشراء داخل التطبيق غير متاح على هذا الجهاز.",
+  "storeUnavailable": "خدمات المتجر غير متاحة مؤقتًا.",
+  "custom": "مخصص",
+  "customCountHint": "رقمك",
+  "appearance": "المظهر",
+  "viewProfile": "عرض الملف الشخصي",
+  "email": "البريد الإلكتروني",
+  "password": "كلمة المرور",
+  "username": "اسم المستخدم",
+  "signInForLeaderboard": "سجّل الدخول لتظهر في المتصدرين",
+  "signInForAchievements": "سجّل الدخول لحفظ إنجازاتك",
+  "signInForFriends": "سجّل الدخول لإضافة الأصدقاء",
+  "signInForOnline": "سجّل الدخول للعب 1 ضد 1",
+  "todayBoard": "لوحة اليوم",
+  "shareResult": "مشاركة",
+  "playersToday": "لعبوا اليوم",
+  "yourRank": "ترتيبك",
+  "noEntriesYet": "لم ينهِ أحد تحدي اليوم بعد — كن الأول.",
+  "shareText": "تحدي GeoGuess {day}\n{grid}\n{correct}/{total} · سلسلة {streak} يوم",
+  "@shareText": {
+    "placeholders": {
+      "day": {
+        "type": "String"
+      },
+      "grid": {
+        "type": "String"
+      },
+      "correct": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      },
+      "streak": {
+        "type": "int"
+      }
+    }
+  },
+  "continentsTab": "القارات",
+  "kingOf": "ملك {continent}",
+  "@kingOf": {
+    "placeholders": {
+      "continent": {
+        "type": "String"
+      }
+    }
+  },
+  "noContinentChampionsYet": "لم يتوّج أحد بهذه القارة بعد",
+  "deleteAccount": "حذف الحساب",
+  "deleteAccountTitle": "حذف حسابك؟",
+  "deleteAccountWarning": "سيؤدي هذا إلى حذف ملفك الشخصي ونقاطك وأصدقائك وعناصرك المفتوحة نهائيًا. لا يمكن التراجع عن ذلك، وسيصبح اسم المستخدم متاحًا لشخص آخر.",
+  "deleteAccountPasswordPrompt": "أدخل كلمة المرور للتأكيد.",
+  "deleteAccountConfirm": "حذف نهائي",
+  "deleteAccountDeleting": "جارٍ حذف حسابك…",
+  "errDeleteAccountFailed": "تعذّر حذف بياناتك، لذلك لم يتم حذف أي شيء. تحقق من اتصالك وحاول مرة أخرى.",
+  "privacyPolicy": "سياسة الخصوصية",
+  "termsOfService": "شروط الخدمة",
+  "couldNotOpenLink": "تعذّر فتح الرابط.",
+  "flagToIdentify": "علم للتعرف عليه",
+  "flagOfCountry": "علم {country}",
+  "@flagOfCountry": {
+    "placeholders": {
+      "country": {
+        "type": "String"
+      }
+    }
+  },
+  "goPremium": "افتح كل المحتوى",
+  "achFirstGameTitle": "الخطوات الأولى",
+  "achFirstGameDesc": "أكمل أول اختبار لك",
+  "achPerfectScoreTitle": "نتيجة مثالية",
+  "achPerfectScoreDesc": "احصل على دقة 100% في اختبار",
+  "achSpeedDemonTitle": "عفريت السرعة",
+  "achSpeedDemonDesc": "أجب على أكثر من 30 علمًا بشكل صحيح في وضع السرعة",
+  "achStreak3Title": "في تصاعد",
+  "achStreak3Desc": "حافظ على سلسلة لعب لمدة 3 أيام",
+  "achStreak7Title": "بطل السلاسل",
+  "achStreak7Desc": "حافظ على سلسلة لعب لمدة 7 أيام",
+  "achAfricaExpertTitle": "خبير أفريقيا",
+  "achAfricaExpertDesc": "احصل على 3 نجوم في معركة قارة أفريقيا",
+  "achEuropeExpertTitle": "خبير أوروبا",
+  "achEuropeExpertDesc": "احصل على 3 نجوم في معركة قارة أوروبا",
+  "achAsiaExpertTitle": "خبير آسيا",
+  "achAsiaExpertDesc": "احصل على 3 نجوم في معركة قارة آسيا",
+  "achAmericasExpertTitle": "خبير الأمريكتين",
+  "achAmericasExpertDesc": "احصل على 3 نجوم في معركة قارة الأمريكتين",
+  "achOceaniaExpertTitle": "خبير أوقيانوسيا",
+  "achOceaniaExpertDesc": "احصل على 3 نجوم في معركة قارة أوقيانوسيا",
+  "achAntarcticExpertTitle": "خبير القطب الجنوبي",
+  "achAntarcticExpertDesc": "احصل على 3 نجوم في معركة قارة القطب الجنوبي",
+  "achWorldMasterTitle": "سيد العالم",
+  "achWorldMasterDesc": "أكمل اختبار جميع الأعلام (254 دولة)",
+  "achMultiplayerWinTitle": "بطل الإنترنت",
+  "achMultiplayerWinDesc": "افز بمباراة جماعية عبر الإنترنت",
+  "achQuizMasterTitle": "سيد الاختبارات",
+  "achQuizMasterDesc": "العب 50 اختبارًا",
+  "achReviewClearedTitle": "لا مزيد من الأخطاء",
+  "achReviewClearedDesc": "امسح جميع الأخطاء في وضع المراجعة",
+  "achStreak30Title": "أسطورة السلاسل",
+  "achStreak30Desc": "حافظ على سلسلة لعب لمدة 30 يومًا",
+  "achGames100Title": "لاعب مخضرم",
+  "achGames100Desc": "العب 100 مباراة",
+  "achCapitalScholarTitle": "خبير العواصم",
+  "achCapitalScholarDesc": "أكمل 10 مباريات في وضع العواصم",
+  "achGoldRankTitle": "الرتبة الذهبية",
+  "achGoldRankDesc": "صل إلى الفئة الذهبية في التصنيف",
+  "achCollectorTitle": "هاوي التجميع",
+  "achCollectorDesc": "امتلك 3 عناصر من المتجر",
+  "achStreakMasterTitle": "سيد السلاسل",
+  "achStreakMasterDesc": "حقق سلسلة من 15 إجابة صحيحة في مباراة واحدة",
+  "questPlay5Title": "مستكشف الأعلام",
+  "questPlay5Desc": "العب 5 مباريات",
+  "questCorrect50Title": "عين حادة",
+  "questCorrect50Desc": "احصل على 50 إجابة صحيحة",
+  "questWinMpTitle": "محارب الإنترنت",
+  "questWinMpDesc": "افز بمباراة جماعية واحدة",
+  "questSpeed1Title": "عدّاء السرعة",
+  "questSpeed1Desc": "أكمل وضع السرعة مرة واحدة",
+  "questCorrect100Title": "سيد الأعلام",
+  "questCorrect100Desc": "احصل على 100 إجابة صحيحة",
+  "questPlay10Title": "لاعب مثابر",
+  "questPlay10Desc": "العب 10 مباريات",
+  "questBattle1Title": "فاتح القارات",
+  "questBattle1Desc": "أكمل معركة قارة",
+  "questDaily1Title": "مواظب اليوم",
+  "questDaily1Desc": "أكمل تحدي اليوم",
+  "questStreak10Title": "متوهج",
+  "questStreak10Desc": "حقق سلسلة من 10 إجابات صحيحة في مباراة واحدة",
+  "questScore800Title": "صائد النقاط",
+  "questScore800Desc": "سجل 800 نقطة في مباراة واحدة",
+  "questCapitals3Title": "عالم العواصم",
+  "questCapitals3Desc": "أكمل 3 مباريات في وضع العواصم",
+  "tierMaster": "سيد",
+  "tierDiamond": "ماسي",
+  "tierPlatinum": "بلاتيني",
+  "tierGold": "ذهبي",
+  "tierSilver": "فضي",
+  "tierBronze": "برونزي",
+  "cosmeticGoldChampion": "بطل ذهبي",
+  "cosmeticFireLegend": "أسطورة النار",
+  "cosmeticGalaxy": "مجرة",
+  "cosmeticOcean": "محيط",
+  "cosmeticEmerald": "زمرد",
+  "cosmeticDesert": "صحراء",
+  "cosmeticRose": "وردة",
+  "cosmeticMidnight": "منتصف الليل",
+  "cosmeticRoyal": "ملكي",
+  "statGames": "المباريات",
+  "statWins": "الانتصارات",
+  "statScore": "النقاط",
+  "statBadges": "الأوسمة",
+  "settingsTitle": "الإعدادات",
+  "achievementsTitle": "الإنجازات",
+  "unlockedLabel": "مفتوح",
+  "lockedLabel": "مقفل",
+  "masteredLabel": "أتقنت!",
+  "goodLabel": "جيد!",
+  "startedLabel": "بدأت",
+  "equippedLabel": "مجهّز",
+  "questCompleteTitle": "اكتملت المهمة!",
+  "opponentLabel": "الخصم",
+  "perkUnlimitedQuestions": "أسئلة غير محدودة",
+  "perkWorldMasterMode": "وضع سيد العالم",
+  "perkSupportDev": "ادعم المطوّر",
+  "paywallTagline": "أتقن كل علم في العالم",
+  "perkAllFlags": "أكثر من 250 علمًا عالميًا",
+  "perkAllFlagsDesc": "كل دولة على وجه الأرض، مفتوحة",
+  "perkUnlimitedQuestionsDesc": "العب ماراثونات كاملة من 254 علمًا",
+  "perkWorldMasterModeDesc": "تحدٍّ حصري للخبراء الحقيقيين",
+  "perkSupportDevDesc": "ساعد في إبقاء التطبيق بلا إعلانات وفي نمو",
+  "endMatchNow": "إنهاء المباراة الآن",
+  "opponentHasLeft": "تنتهي تلقائيًا خلال {time}",
+  "@opponentHasLeft": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  }
 }

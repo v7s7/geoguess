@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+import 'package:geoguess_flags/l10n/app_localizations.dart';
 import '../startup_logger.dart';
 import 'user_service.dart';
 
@@ -52,7 +53,19 @@ class AuthService extends ChangeNotifier {
         }
       }
 
-      _authSubscription = _auth!.authStateChanges().listen((_) => notifyListeners());
+      _authSubscription = _auth!.authStateChanges().listen((user) {
+        notifyListeners();
+        if (user != null) {
+          // Same repair on cold start: a broken account otherwise stays broken
+          // forever, since nothing else ever creates the profile document.
+          unawaited(UserService().ensureProfile(
+            uid: user.uid,
+            fallbackUsername: user.displayName?.trim().isNotEmpty == true
+                ? user.displayName!.trim()
+                : 'player${user.uid.substring(0, 6)}',
+          ));
+        }
+      });
       _startupError = null;
       startupLog('after auth/session restore');
     } catch (e, stack) {
@@ -74,22 +87,26 @@ class AuthService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Takes [l10n] so the message it returns is already in the player's
+  /// language — these strings are shown verbatim in the sign-in UI, and they
+  /// were the last place in the app still answering in English only.
   Future<String?> signUp({
     required String email,
     required String password,
     required String username,
+    required AppLocalizations l10n,
   }) async {
     if (_auth == null) {
       // Surface the real startup failure so it is visible on mobile where
       // the browser console is not accessible.
-      final reason = _startupError ?? 'Firebase unavailable';
-      return 'Authentication unavailable. ($reason)';
+      return l10n.errAuthUnavailable;
     }
     try {
-      // Check username uniqueness before creating the Firebase Auth account.
+      // Cheap pre-check so an obviously taken name is rejected before an
+      // account exists. The authoritative claim happens in createProfile.
       final available = await UserService().isUsernameAvailable(username.trim());
       if (!available) {
-        return 'This username is already taken. Please choose another.';
+        return l10n.errUsernameTakenPickAnother;
       }
 
       final cred = await _auth!.createUserWithEmailAndPassword(
@@ -103,8 +120,12 @@ class AuthService extends ChangeNotifier {
         await UserService().createProfile(
           uid: cred.user!.uid,
           username: username.trim(),
-          email: email.trim(),
         );
+      } on UsernameTakenException {
+        // Someone claimed the name in the gap. The account is real and signed
+        // in, so say what happened rather than pretending sign-up failed.
+        notifyListeners();
+        return l10n.errUsernameJustTaken;
       } catch (_) {
         // Profile creation failed (e.g. Firestore permission). Auth account was
         // still created — return success so the user is not stuck in a loop where
@@ -113,33 +134,44 @@ class AuthService extends ChangeNotifier {
       notifyListeners();
       return null; // null = success
     } on FirebaseAuthException catch (e) {
-      return _authError(e.code, e.message);
+      return _authError(l10n, e.code);
     } catch (e) {
-      // Non-Firebase exception (e.g. JS interop error on iOS WebKit).
-      // Return the raw message so it is visible on mobile without a console.
-      return 'Error: $e';
+      startupLog('signUp failed: $e');
+      return l10n.errAuthGeneric;
     }
   }
 
   Future<String?> signIn({
     required String email,
     required String password,
+    required AppLocalizations l10n,
   }) async {
     if (_auth == null) {
-      final reason = _startupError ?? 'Firebase unavailable';
-      return 'Authentication unavailable. ($reason)';
+      return l10n.errAuthUnavailable;
     }
     try {
-      await _auth!.signInWithEmailAndPassword(
+      final cred = await _auth!.signInWithEmailAndPassword(
         email: email.trim(),
         password: password,
       );
+      // Heals an account whose profile write failed during sign-up — without
+      // this, every stat that account ever earns is silently discarded.
+      final uid = cred.user?.uid;
+      if (uid != null) {
+        await UserService().ensureProfile(
+          uid: uid,
+          fallbackUsername: cred.user?.displayName?.trim().isNotEmpty == true
+              ? cred.user!.displayName!.trim()
+              : 'player${uid.substring(0, 6)}',
+        );
+      }
       notifyListeners();
       return null;
     } on FirebaseAuthException catch (e) {
-      return _authError(e.code, e.message);
+      return _authError(l10n, e.code);
     } catch (e) {
-      return 'Error: $e';
+      startupLog('signIn failed: $e');
+      return l10n.errAuthGeneric;
     }
   }
 
@@ -148,37 +180,96 @@ class AuthService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Permanently deletes the signed-in account and everything attached to it.
+  ///
+  /// Required by App Store guideline 5.1.1(v): an app that creates accounts has
+  /// to be able to destroy them from inside the app.
+  ///
+  /// Returns null on success, or a message to show the player.
+  ///
+  /// The order is the whole trick. Firestore rules authorise every one of these
+  /// deletes against `request.auth.uid`, so the moment the Auth user is gone the
+  /// player loses permission to delete their own leftovers — the profile, the
+  /// leaderboard row and, worst of all, the username claim, which would keep a
+  /// name reserved for an account that no longer exists. So the documents go
+  /// first, while credentials are still live, and the Auth user goes last.
+  ///
+  /// Firebase also refuses to delete an account whose sign-in is more than a few
+  /// minutes old, which is why the password is re-entered rather than assumed.
+  Future<String?> deleteAccount({
+    required String password,
+    required AppLocalizations l10n,
+  }) async {
+    final auth = _auth;
+    final user = auth?.currentUser;
+    if (auth == null || user == null) return l10n.errAuthUnavailable;
+
+    final email = user.email;
+    if (email == null || email.isEmpty) return l10n.errAuthGeneric;
+
+    try {
+      // Proves the person holding the phone is the account owner, and refreshes
+      // the token so `delete()` below is not rejected as a stale login.
+      await user.reauthenticateWithCredential(
+        EmailAuthProvider.credential(email: email, password: password),
+      );
+    } on FirebaseAuthException catch (e) {
+      return _authError(l10n, e.code);
+    } catch (e) {
+      startupLog('reauthenticate failed: $e');
+      return l10n.errAuthGeneric;
+    }
+
+    try {
+      await UserService().purgeAccountData(user.uid);
+    } catch (e) {
+      // Refusing to continue is the safe call: deleting the Auth user now would
+      // strand the documents forever, with nobody left who is allowed to remove
+      // them and a username nobody can ever claim again.
+      startupLog('account data purge failed: $e');
+      return l10n.errDeleteAccountFailed;
+    }
+
+    try {
+      await user.delete();
+    } on FirebaseAuthException catch (e) {
+      return _authError(l10n, e.code);
+    } catch (e) {
+      startupLog('auth delete failed: $e');
+      return l10n.errAuthGeneric;
+    }
+
+    notifyListeners();
+    return null;
+  }
+
   @override
   void dispose() {
     _authSubscription?.cancel();
     super.dispose();
   }
 
-  String _authError(String code, [String? message]) {
+  String _authError(AppLocalizations l10n, String code) {
     switch (code) {
       case 'email-already-in-use':
-        return 'This email is already registered. Please sign in instead.';
+        return l10n.errEmailInUse;
       case 'invalid-email':
-        return 'Please enter a valid email address.';
+        return l10n.errInvalidEmail;
       case 'weak-password':
-        return 'Password must be at least 6 characters.';
+        return l10n.errWeakPassword;
       case 'user-not-found':
       case 'wrong-password':
       case 'invalid-credential':
-        return 'Invalid email or password.';
+        return l10n.errWrongCredentials;
       case 'too-many-requests':
-        return 'Too many attempts. Please try again later.';
+        return l10n.errTooManyRequests;
       case 'network-request-failed':
-        // Common on iOS Safari when the device blocks cross-origin XHR to
-        // identitytoolkit.googleapis.com (content blockers, VPN, or poor
-        // network).  Surfacing this code helps distinguish it from other errors.
-        return 'Network error (auth/network-request-failed). '
-            'Check your connection and that no content blocker is active.';
+        return l10n.errNetwork;
       default:
-        // Show the raw code so iOS-specific errors are visible on mobile
-        // without needing a console.  Can be replaced with a generic message
-        // once the root cause is identified.
-        return 'Authentication failed. (code: $code${message != null ? ', $message' : ''})';
+        // The raw code goes to the log, not to the player — it meant nothing
+        // to them and was never translated.
+        startupLog('auth error code: $code');
+        return l10n.errAuthGeneric;
     }
   }
 }

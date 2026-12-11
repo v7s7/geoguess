@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import '../models/daily_quest.dart';
 import '../theme/app_theme.dart';
+import '../theme/app_icons.dart';
+import 'package:geoguess_flags/l10n/app_localizations.dart';
 
 /// Shows a floating quest-completion toast in the current Overlay.
 /// Automatically dismisses after [duration].
@@ -114,13 +116,13 @@ class _QuestToastState extends State<_QuestToast>
                 borderRadius: BorderRadius.circular(20),
                 boxShadow: [
                   BoxShadow(
-                    color: AppColors.primary.withOpacity(0.35),
+                    color: AppColors.primary.withValues(alpha: 0.35),
                     blurRadius: 20,
                     offset: const Offset(0, 8),
                   ),
                 ],
                 border: Border.all(
-                  color: AppColors.primary.withOpacity(0.5),
+                  color: AppColors.primary.withValues(alpha: 0.5),
                   width: 1.5,
                 ),
               ),
@@ -132,14 +134,14 @@ class _QuestToastState extends State<_QuestToast>
                     height: 46,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: const Color(0xFFF59E0B).withOpacity(0.15),
+                      color: const Color(0xFFF59E0B).withValues(alpha: 0.15),
                       border: Border.all(
-                        color: const Color(0xFFF59E0B).withOpacity(0.5),
+                        color: const Color(0xFFF59E0B).withValues(alpha: 0.5),
                         width: 1.5,
                       ),
                     ),
                     child: const Center(
-                      child: Text('🪙', style: TextStyle(fontSize: 22)),
+                      child: Icon(AppIcons.coins, size: 24, color: Color(0xFFF59E0B)),
                     ),
                   ).animate(onPlay: (c) => c.repeat(reverse: true))
                    .scaleXY(begin: 1.0, end: 1.12, duration: 700.ms, curve: Curves.easeInOut),
@@ -151,9 +153,11 @@ class _QuestToastState extends State<_QuestToast>
                       children: [
                         Row(
                           children: [
-                            const Text(
-                              '🎯 Quest Complete!',
-                              style: TextStyle(
+                            const Icon(AppIcons.quest, size: 15, color: Colors.white),
+                            const SizedBox(width: 6),
+                            Text(
+                              AppLocalizations.of(context)!.questCompleteTitle,
+                              style: const TextStyle(
                                 color: Colors.white,
                                 fontWeight: FontWeight.w900,
                                 fontSize: 13,
@@ -165,11 +169,11 @@ class _QuestToastState extends State<_QuestToast>
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 8, vertical: 3),
                               decoration: BoxDecoration(
-                                color: const Color(0xFFF59E0B).withOpacity(0.2),
+                                color: const Color(0xFFF59E0B).withValues(alpha: 0.2),
                                 borderRadius: BorderRadius.circular(12),
                               ),
                               child: Text(
-                                '+${widget.quest.rewardCoins} 🪙',
+                                '+${widget.quest.rewardCoins}',
                                 style: const TextStyle(
                                   color: Color(0xFFF59E0B),
                                   fontWeight: FontWeight.bold,
@@ -181,7 +185,7 @@ class _QuestToastState extends State<_QuestToast>
                         ),
                         const SizedBox(height: 3),
                         Text(
-                          widget.quest.title,
+                          widget.quest.localizedTitle(context),
                           style: const TextStyle(
                             color: Color(0xFFBFD9FF),
                             fontSize: 12,
@@ -189,9 +193,9 @@ class _QuestToastState extends State<_QuestToast>
                           ),
                         ),
                         Text(
-                          widget.quest.description,
+                          widget.quest.localizedDescription(context),
                           style: TextStyle(
-                            color: Colors.white.withOpacity(0.5),
+                            color: Colors.white.withValues(alpha: 0.5),
                             fontSize: 11,
                           ),
                         ),

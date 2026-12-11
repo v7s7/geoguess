@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui';
 
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,12 +10,18 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:provider/provider.dart';
 import 'app.dart';
 import 'firebase_options.dart';
+import 'services/analytics_service.dart';
 import 'services/auth_service.dart';
+import 'services/daily_challenge_service.dart';
+import 'services/haptics_service.dart';
 import 'services/purchase_service.dart';
 import 'startup_logger.dart';
 import 'theme/app_theme.dart';
 
 // ─── Global Error Handlers ───────────────────────────────────────────────────
+/// Installed before Firebase so the earliest startup crashes are still caught.
+/// Crashlytics cannot exist yet at this point, so these only log locally;
+/// [_attachCrashlytics] re-installs them once Firebase is up.
 void _setupErrorHandlers() {
   FlutterError.onError = (FlutterErrorDetails details) {
     FlutterError.presentError(details);
@@ -26,6 +33,42 @@ void _setupErrorHandlers() {
     debugPrintStack(stackTrace: stack, label: '[GeoGuess][startup]');
     return false;
   };
+}
+
+/// Routes uncaught errors to Crashlytics once Firebase is available.
+///
+/// This app's worst bugs have been iOS launch failures — a black screen leaves
+/// no crash log, no review and no way to tell it happened. Reporting is the
+/// only way those become visible after release.
+///
+/// Skipped on web, where the plugin has no implementation, and skipped if
+/// Firebase never came up, since touching the instance would throw and take
+/// down a launch that had otherwise survived.
+void _attachCrashlytics() {
+  if (kIsWeb || Firebase.apps.isEmpty) return;
+  try {
+    final crashlytics = FirebaseCrashlytics.instance;
+
+    // Off in debug so local experiments do not pollute production crash-free
+    // rates, which is the number worth watching after a release.
+    unawaited(crashlytics.setCrashlyticsCollectionEnabled(!kDebugMode));
+
+    final priorFlutterHandler = FlutterError.onError;
+    FlutterError.onError = (FlutterErrorDetails details) {
+      priorFlutterHandler?.call(details);
+      crashlytics.recordFlutterError(details);
+    };
+
+    final priorPlatformHandler = PlatformDispatcher.instance.onError;
+    PlatformDispatcher.instance.onError = (error, stack) {
+      crashlytics.recordError(error, stack, fatal: true);
+      return priorPlatformHandler?.call(error, stack) ?? false;
+    };
+
+    startupLog('Crashlytics attached');
+  } catch (e) {
+    startupLog('Crashlytics attach failed: $e');
+  }
 }
 
 Future<void> _lockOrientation() async {
@@ -79,6 +122,13 @@ Future<void> main() async {
   // which on iOS causes the first frame to never be committed to Metal.
   await _preInitFirebase();
 
+  // Must follow Firebase init: the instance does not exist before it.
+  _attachCrashlytics();
+  AnalyticsService().initialize();
+
+  // Before any screen can render the Settings switch.
+  await HapticsService().load();
+
   Animate.restartOnHotReload = true;
   startupLog('before runApp');
 
@@ -89,6 +139,7 @@ Future<void> main() async {
         ChangeNotifierProvider(create: (_) => ThemeProvider()),
         ChangeNotifierProvider(create: (_) => AuthService()),
         ChangeNotifierProvider(create: (_) => PurchaseService()),
+        ChangeNotifierProvider(create: (_) => DailyChallengeService()..load()),
       ],
       child: const GeoGuessApp(),
     ),

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- TestFlight and the App Store share this destination. -->
+	<key>method</key>
+	<string>app-store-connect</string>
+
+	<key>teamID</key>
+	<string>DSHFS6NXFM</string>
+
+	<!-- Xcode picks the Store profile already installed for this bundle id. -->
+	<key>signingStyle</key>
+	<string>automatic</string>
+
+	<!-- Ships the dSYMs with the build so Crashlytics and App Store Connect can
+	     symbolicate crash reports. Without this the traces arrive as raw
+	     addresses, which is the difference between a usable crash report and a
+	     wall of hex. -->
+	<key>uploadSymbols</key>
+	<true/>
+
+	<!-- Bitcode has been dead since Xcode 14; leaving it on emits a warning. -->
+	<key>stripSwiftSymbols</key>
+	<true/>
+
+	<!-- Produce the .ipa locally rather than uploading straight from the
+	     export, so the build can be checked before anything reaches Apple. -->
+	<key>destination</key>
+	<string>export</string>
+</dict>
+</plist>

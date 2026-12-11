@@ -3,15 +3,16 @@ import Flutter
 import UIKit
 
 @main
-@objc class AppDelegate: FlutterAppDelegate {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
-    // Configure AVAudioSession BEFORE Flutter engine starts so that the
-    // audioplayers plugin finds a properly initialised audio session on iOS.
-    // .ambient lets other apps (Music, Podcasts) keep playing alongside
-    // game sounds; use .playback instead if exclusive audio is needed.
+    // The game plays no audio — this only declares how it behaves as an audio
+    // citizen. .ambient with .mixWithOthers means opening it never interrupts
+    // Music or Podcasts. Originally added for the audioplayers plugin, which is
+    // gone; kept because it costs nothing and it was part of the launch
+    // sequence that settled the iOS black-screen bug.
     do {
       try AVAudioSession.sharedInstance().setCategory(
         .ambient,
@@ -25,5 +26,14 @@ import UIKit
     }
 
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  /// Called once the implicit FlutterEngine created by the storyboard's
+  /// FlutterViewController is ready. Registering here is what makes
+  /// firebase_core, firebase_auth, cloud_firestore, shared_preferences,
+  /// audioplayers and in_app_purchase reachable from Dart — without it every
+  /// plugin call fails with MissingPluginException.
+  func didInitializeImplicitFlutterEngine(_ engineBridge: any FlutterImplicitEngineBridge) {
+    GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
   }
 }

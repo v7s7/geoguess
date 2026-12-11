@@ -1,6 +1,8 @@
 import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import 'user_service.dart';
+
 // ── Data Models ───────────────────────────────────────────────────────────────
 
 class FriendRequest {
@@ -83,15 +85,17 @@ class FriendsService {
   // ── User search ───────────────────────────────────────────────────────────────
 
   /// Find a user by exact username (case-insensitive). Returns null if not found.
+  ///
+  /// Goes through the `usernames` ledger instead of querying `users` by field:
+  /// a collection query on `users` cannot be permitted by any rule that also
+  /// keeps profiles from being enumerated wholesale.
   Future<Map<String, dynamic>?> searchByUsername(String username) async {
-    final lower = username.trim().toLowerCase();
-    if (lower.isEmpty) return null;
-    final snap = await _users
-        .where('usernameLower', isEqualTo: lower)
-        .limit(1)
-        .get();
-    if (snap.docs.isEmpty) return null;
-    final doc = snap.docs.first;
+    final uid = await UserService().uidForUsername(username);
+    if (uid == null) return null;
+
+    final doc = await _users.doc(uid).get();
+    if (!doc.exists) return null;
+
     final data = doc.data() as Map<String, dynamic>;
     return {'uid': doc.id, ...data};
   }
@@ -193,18 +197,36 @@ class FriendsService {
     required String friendUid,
     required String friendUsername,
   }) async {
-    final batch = _db.batch();
-    batch.update(_users.doc(uid), {
-      'friends': FieldValue.arrayRemove([
-        {'uid': friendUid, 'username': friendUsername}
-      ]),
+    // arrayRemove only drops elements that match the whole map exactly, so a
+    // username that has since changed — or was stored with different casing —
+    // left the entry in place. That un-friended one side only: your list lost
+    // them, theirs kept you. Rewrite both arrays filtered by uid instead.
+    await Future.wait([
+      _removeFriendEntry(ownerUid: uid, friendUid: friendUid),
+      _removeFriendEntry(ownerUid: friendUid, friendUid: uid),
+    ]);
+  }
+
+  /// Rewrites one player's friend list without [friendUid], matching on uid
+  /// alone rather than on the exact stored map.
+  Future<void> _removeFriendEntry({
+    required String ownerUid,
+    required String friendUid,
+  }) async {
+    await _db.runTransaction((tx) async {
+      final ref = _users.doc(ownerUid);
+      final snap = await tx.get(ref);
+      if (!snap.exists) return;
+
+      final data = snap.data() as Map<String, dynamic>;
+      final friends = (data['friends'] as List<dynamic>? ?? []);
+      final kept = friends
+          .where((f) => (f as Map<String, dynamic>)['uid'] != friendUid)
+          .toList();
+
+      if (kept.length == friends.length) return; // nothing to do
+      tx.update(ref, {'friends': kept});
     });
-    batch.update(_users.doc(friendUid), {
-      'friends': FieldValue.arrayRemove([
-        {'uid': uid, 'username': myUsername}
-      ]),
-    });
-    await batch.commit();
   }
 
   // ── Challenges ────────────────────────────────────────────────────────────────
@@ -260,6 +282,23 @@ class FriendsService {
     required String acceptorName,
     required List<String> flagCodes,
   }) async {
+    // Claim the challenge first: without this, a double tap (or accepting one
+    // that was already declined or accepted on another device) created a second
+    // room and left both players in different games.
+    final claimed = await _db.runTransaction<bool>((tx) async {
+      final ref = _challenges.doc(challengeId);
+      final snap = await tx.get(ref);
+      if (!snap.exists) return false;
+      final data = snap.data() as Map<String, dynamic>;
+      if (data['status'] != 'pending') return false;
+      tx.update(ref, {'status': 'accepting'});
+      return true;
+    });
+
+    if (!claimed) {
+      throw StateError('challenge is no longer pending');
+    }
+
     final roomDoc = await _rooms.add({
       'status': 'playing',
       'player1Uid': challengerUid,

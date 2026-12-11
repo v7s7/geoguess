@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:provider/provider.dart';
 import '../services/purchase_service.dart';
+import 'package:geoguess_flags/l10n/app_localizations.dart';
 
 class PaywallPage extends StatefulWidget {
   const PaywallPage({super.key});
@@ -32,11 +33,11 @@ class _PaywallPageState extends State<PaywallPage> {
       Navigator.of(context).pop(true);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: const Row(
+          content: Row(
             children: [
               Icon(Icons.workspace_premium, color: Colors.amber),
               SizedBox(width: 8),
-              Text('Welcome to Premium! All flags unlocked! 🌍'),
+              Text(AppLocalizations.of(context)!.premiumWelcome),
             ],
           ),
           backgroundColor: Colors.green.shade700,
@@ -64,12 +65,17 @@ class _PaywallPageState extends State<PaywallPage> {
     super.dispose();
   }
 
-  static const _benefits = [
-    (Icons.public, 'All 250+ World Flags', 'Every country on Earth — unlocked'),
-    (Icons.all_inclusive, 'Unlimited Questions', 'Play full 254-flag marathons'),
-    (Icons.bolt, 'World Master Mode', 'Exclusive challenge for true experts'),
-    (Icons.star, 'Support the Dev', 'Help keep the app ad-free & growing'),
-  ];
+  /// Built per-build rather than held in a `static const`: the labels are
+  /// localized, and a const list cannot hold anything that needs a context.
+  List<(IconData, String, String)> _benefits(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return [
+      (Icons.public, l10n.perkAllFlags, l10n.perkAllFlagsDesc),
+      (Icons.all_inclusive, l10n.perkUnlimitedQuestions, l10n.perkUnlimitedQuestionsDesc),
+      (Icons.bolt, l10n.perkWorldMasterMode, l10n.perkWorldMasterModeDesc),
+      (Icons.star, l10n.perkSupportDev, l10n.perkSupportDevDesc),
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -151,7 +157,7 @@ class _PaywallPageState extends State<PaywallPage> {
 
                       const SizedBox(height: 8),
                       Text(
-                        'Master every flag in the world',
+                        AppLocalizations.of(context)!.paywallTagline,
                         style: TextStyle(
                           fontSize: 16,
                           color: Colors.white.withOpacity(0.7),
@@ -162,13 +168,16 @@ class _PaywallPageState extends State<PaywallPage> {
                       const SizedBox(height: 36),
 
                       // Benefits list
-                      ...List.generate(_benefits.length, (i) {
-                        final b = _benefits[i];
+                      ...() {
+                        final benefits = _benefits(context);
+                        return List.generate(benefits.length, (i) {
+                        final b = benefits[i];
                         return _BenefitRow(icon: b.$1, title: b.$2, subtitle: b.$3)
                             .animate()
                             .fadeIn(delay: Duration(milliseconds: 500 + i * 100))
                             .slideX(begin: -0.2, end: 0);
-                      }),
+                        });
+                      }(),
 
                       const SizedBox(height: 32),
 
@@ -199,7 +208,7 @@ class _PaywallPageState extends State<PaywallPage> {
 
                       const SizedBox(height: 8),
                       Text(
-                        'No subscription. Pay once, own forever.',
+                        AppLocalizations.of(context)!.noSubscription,
                         style: TextStyle(
                           color: Colors.white.withOpacity(0.5),
                           fontSize: 12,
@@ -262,7 +271,7 @@ class _PaywallPageState extends State<PaywallPage> {
                     TextButton(
                       onPressed: ps.isLoading ? null : () => ps.restorePurchases(),
                       child: Text(
-                        'Restore Purchase',
+                        AppLocalizations.of(context)!.restorePurchase,
                         style: TextStyle(color: Colors.white.withOpacity(0.6)),
                       ),
                     ),

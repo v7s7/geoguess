@@ -1,20 +1,25 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:geoguess_flags/l10n/app_localizations.dart';
 import '../app.dart';
+import '../game/daily_challenge.dart';
 import '../models/country.dart';
 import '../models/daily_quest.dart';
 import '../models/game_config.dart';
+import '../models/elo_tier.dart';
 import '../models/user_profile.dart';
 import '../services/auth_service.dart';
 import '../services/country_api.dart';
+import '../services/daily_challenge_service.dart';
 import '../services/friends_service.dart';
 import '../services/mistakes_provider.dart';
 import '../services/user_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/chunky_button.dart';
 import 'play_setup_page.dart';
+import 'daily_board_page.dart';
 import 'game_page.dart';
 import 'learn_page.dart';
 import 'speed_mode_page.dart';
@@ -26,6 +31,7 @@ import 'auth/login_page.dart';
 import 'online/multiplayer_lobby_page.dart';
 import 'online/friends_page.dart';
 import 'online/multiplayer_game_page.dart';
+import '../theme/app_icons.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -49,6 +55,15 @@ class _HomePageState extends State<HomePage> {
   StreamSubscription<UserProfile?>? _profileSub;
   final List<DailyQuest> _todayQuests = QuestDefinitions.getForToday();
 
+  /// True while a challenge dialog is on screen. Firestore re-emits the same
+  /// pending challenge on every snapshot, which used to stack a new dialog on
+  /// top of the last one.
+  bool _challengeDialogOpen = false;
+
+  /// How many people finished today's challenge. Null while loading or when
+  /// the board is unreachable — the card just omits the line.
+  int? _playersToday;
+
   @override
   void initState() {
     super.initState();
@@ -57,7 +72,45 @@ class _HomePageState extends State<HomePage> {
       context.read<AuthService>().addListener(_onAuthChanged);
       _setupChallengeListener();
       _setupProfileListener();
+      _loadDailyState();
     });
+  }
+
+  Future<void> _loadDailyState() async {
+    final service = context.read<DailyChallengeService>();
+    await service.setAccount(context.read<AuthService>().uid);
+    await service.load();
+    final count = await service.playersToday();
+    if (mounted) setState(() => _playersToday = count);
+  }
+
+  /// Opens today's challenge — the same ten flags everyone else is playing.
+  void _startDailyChallenge() {
+    if (_allCountries.isEmpty) return;
+    final dayId = DailyChallenge.todayId();
+    final questions = DailyChallenge.flagsFor(_allCountries, dayId: dayId);
+    if (questions.isEmpty) return;
+
+    // Recorded before the first flag is shown: a force-quit halfway through
+    // must not hand back a fresh attempt at questions already seen.
+    unawaited(context.read<DailyChallengeService>().markStarted(dayId));
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => GamePage(
+          countries: _allCountries,
+          fixedQuestions: questions,
+          dailyDayId: dayId,
+          config: GameConfig(
+            mode: GameMode.quiz,
+            questionCount: questions.length,
+            choicesCount: DailyChallenge.choicesCount,
+            difficulty: Difficulty.all,
+          ),
+        ),
+      ),
+    ).then((_) => _loadDailyState());
   }
 
   @override
@@ -71,12 +124,25 @@ class _HomePageState extends State<HomePage> {
   void _onAuthChanged() {
     _setupChallengeListener();
     _setupProfileListener();
+    // Streak and "played today" follow the account, not the handset.
+    final uid = context.read<AuthService>().uid;
+    unawaited(context.read<DailyChallengeService>().setAccount(uid));
   }
 
   void _setupProfileListener() {
     if (!mounted) return;
     final uid = context.read<AuthService>().uid;
-    if (uid == null) return;
+
+    if (uid == null) {
+      // Signing out used to leave the stream and the cached profile in place,
+      // so the previous account's coins and rank stayed on screen — and were
+      // still showing when the next person signed in.
+      _profileSub?.cancel();
+      _profileSub = null;
+      if (_userProfile != null) setState(() => _userProfile = null);
+      return;
+    }
+
     _profileSub?.cancel();
     _profileSub = UserService().watchProfile(uid).listen(
       (p) { if (mounted) setState(() => _userProfile = p); },
@@ -94,10 +160,14 @@ class _HomePageState extends State<HomePage> {
     if (uid == null) return;
     _challengeSub = FriendsService().watchIncomingChallenges(uid).listen(
       (challenges) {
+        if (_challengeDialogOpen) return;
         for (final c in challenges) {
           if (_shownChallengeIds.contains(c.id)) continue;
-          _shownChallengeIds.add(c.id);
-          if (mounted) _showChallengeDialog(c);
+          if (!mounted) return;
+          // One at a time, and awaited: several dialogs used to stack on top
+          // of each other when a snapshot arrived while one was already open.
+          _showChallengeDialog(c);
+          break;
         }
       },
       onError: (_) {}, // challenges index may not be deployed yet; fail silently
@@ -105,12 +175,21 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _showChallengeDialog(GameChallenge challenge) async {
-    if (!mounted) return;
+    if (!mounted || _challengeDialogOpen) return;
+
+    // A challenge without a loaded country list produces an unplayable game,
+    // so wait rather than opening one.
+    if (_allCountries.isEmpty) return;
+
+    _challengeDialogOpen = true;
+    _shownChallengeIds.add(challenge.id);
+
     final accepted = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (_) => _ChallengeDialog(challengerName: challenge.fromUsername),
     );
+    _challengeDialogOpen = false;
 
     final service = FriendsService();
     if (accepted == true && mounted) {
@@ -141,7 +220,7 @@ class _HomePageState extends State<HomePage> {
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Failed to start game: $e'), behavior: SnackBarBehavior.floating),
+            SnackBar(content: Text('${AppLocalizations.of(context)!.failedToStartGame}: $e'), behavior: SnackBarBehavior.floating),
           );
         }
       }
@@ -159,19 +238,9 @@ class _HomePageState extends State<HomePage> {
           _allCountries = countries;
           _isLoading = false;
         });
-        _preloadFlags(countries);
       }
     } catch (_) {
       if (mounted) setState(() { _isLoading = false; _loadFailed = true; });
-    }
-  }
-
-  void _preloadFlags(List<Country> countries) {
-    if (!mounted) return;
-    // Shuffle so we don't always preload the same flags
-    final shuffled = List<Country>.from(countries)..shuffle();
-    for (final country in shuffled.take(40)) {
-      precacheImage(CachedNetworkImageProvider(country.flagUrl), context);
     }
   }
 
@@ -202,13 +271,54 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  void _requireAuth(BuildContext context, Widget Function() builder) {
+  /// Opens a signed-in-only screen, sending the player through sign-in first
+  /// if they need it — and then on to the screen they actually asked for.
+  ///
+  /// Previously this pushed the login page and returned, so tapping
+  /// Leaderboard and signing up landed you back on Home with the leaderboard
+  /// never opened, and no hint that you had to tap it again.
+  Future<void> _requireAuth(
+    BuildContext context,
+    Widget Function() builder, {
+    String? reason,
+  }) async {
     final auth = context.read<AuthService>();
+
     if (!auth.isSignedIn) {
-      Navigator.push(context, MaterialPageRoute(builder: (_) => const LoginPage()));
-      return;
+      await Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => LoginPage(reason: reason)),
+      );
+      if (!context.mounted || !context.read<AuthService>().isSignedIn) return;
     }
-    Navigator.push(context, MaterialPageRoute(builder: (_) => builder()));
+
+    if (!context.mounted) return;
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => builder()));
+  }
+
+  /// The avatar opens settings, not a login wall.
+  ///
+  /// Dark mode used to live only on the profile screen, which is behind
+  /// sign-in — so a signed-out player could not turn it on at all.
+  void _openSettings(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => DecoratedBox(
+        decoration: BoxDecoration(
+          color: AppColors.surfaceOf(sheetContext),
+          borderRadius: const BorderRadius.vertical(
+            top: Radius.circular(AppRadius.xl),
+          ),
+        ),
+        child: _SettingsSheet(
+          onProfile: () {
+            Navigator.pop(sheetContext);
+            _openProfile(context);
+          },
+        ),
+      ),
+    );
   }
 
   void _openProfile(BuildContext context) {
@@ -224,17 +334,18 @@ class _HomePageState extends State<HomePage> {
     final l10n = AppLocalizations.of(context);
     debugPrint('[GeoGuess][HomePage] build called, l10n=${l10n != null ? "OK" : "NULL"}');
     if (l10n == null) {
-      return const Scaffold(
-        backgroundColor: Colors.white,
-        body: Center(child: CircularProgressIndicator()),
+      return Scaffold(
+        backgroundColor: AppColors.bgOf(context),
+        body: const Center(child: CircularProgressIndicator()),
       );
     }
     final localeProv = Provider.of<LocaleProvider>(context);
     final mp = Provider.of<MistakesProvider>(context);
     final auth = Provider.of<AuthService>(context);
+    final daily = Provider.of<DailyChallengeService>(context);
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: AppColors.bgOf(context),
       body: KeyedSubtree(
         key: ValueKey(localeProv.locale.languageCode),
         child: CustomScrollView(
@@ -268,6 +379,33 @@ class _HomePageState extends State<HomePage> {
                             ),
                           ),
                           const Spacer(),
+                          // Streak — the thing we want people protecting.
+                          if (daily.streak > 0) ...[
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: AppSpace.s, vertical: AppSpace.xs),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withOpacity(0.15),
+                                borderRadius: BorderRadius.circular(AppRadius.s),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.local_fire_department_rounded,
+                                      color: AppColors.streak, size: 14),
+                                  const SizedBox(width: 3),
+                                  Text(
+                                    '${daily.streak}',
+                                    style: const TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 12),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                          ],
                           // GeoCoins balance (shown when signed in)
                           if (auth.isSignedIn && _userProfile != null) ...[
                             Container(
@@ -279,7 +417,7 @@ class _HomePageState extends State<HomePage> {
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  const Text('🪙', style: TextStyle(fontSize: 12)),
+                                  const Icon(AppIcons.coins, size: 13, color: Colors.white),
                                   const SizedBox(width: 3),
                                   Text(
                                     '${_userProfile!.geoCoins}',
@@ -291,30 +429,14 @@ class _HomePageState extends State<HomePage> {
                             const SizedBox(width: 6),
                           ],
                           // Language switcher
-                          DropdownButtonHideUnderline(
-                            child: DropdownButton<String>(
-                              value: localeProv.locale.languageCode,
-                              dropdownColor: const Color(0xFF312E81),
-                              borderRadius: BorderRadius.circular(12),
-                              icon: const SizedBox.shrink(),
-                              isDense: true,
-                              style: const TextStyle(
-                                color: Colors.white70,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                              ),
-                              items: const [
-                                DropdownMenuItem(value: 'en', child: Text('EN')),
-                                DropdownMenuItem(value: 'ar', child: Text('ع')),
-                              ],
-                              onChanged: (val) {
-                                if (val != null) localeProv.setLocale(Locale(val));
-                              },
-                            ),
+                          _LanguageToggle(
+                            current: localeProv.locale.languageCode,
+                            onChanged: (code) =>
+                                localeProv.setLocale(Locale(code)),
                           ),
                           const SizedBox(width: 8),
                           GestureDetector(
-                            onTap: () => _openProfile(context),
+                            onTap: () => _openSettings(context),
                             child: CircleAvatar(
                               radius: 18,
                               backgroundColor: Colors.white.withOpacity(0.15),
@@ -337,40 +459,23 @@ class _HomePageState extends State<HomePage> {
                         ],
                       ),
 
-                      const SizedBox(height: 28),
+                      const SizedBox(height: AppSpace.xl),
 
-                      // Hero flag + title
-                      const Text('🚩', style: TextStyle(fontSize: 64)),
-
-                      const SizedBox(height: 12),
-                      Text(
-                        _isLoading || _loadFailed ? '...' : l10n.whatCountry,
-                        style: TextStyle(
-                          color: Colors.white.withOpacity(0.75),
-                          fontSize: 15,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-
-                      const SizedBox(height: 6),
-                      Text(
-                        '${_allCountries.isEmpty ? '...' : _allCountries.length}+ flags',
-                        style: TextStyle(
-                          color: Colors.white.withOpacity(0.45),
-                          fontSize: 12,
-                        ),
-                      ),
-
-                      const SizedBox(height: 28),
-
-                      // ── Big PLAY button ──────────────────────
-                      _BigPlayButton(
-                        label: l10n.play,
-                        enabled: !_isLoading && !_loadFailed,
-                        onTap: () => Navigator.push(
+                      // ── Today's challenge — the reason to come back ──
+                      _DailyChallengeCard(
+                        onOpenBoard: () => Navigator.push(
                           context,
-                          MaterialPageRoute(builder: (_) => const PlaySetupPage()),
+                          MaterialPageRoute(
+                              builder: (_) => const DailyBoardPage()),
                         ),
+                        played: daily.playedToday,
+                        streak: daily.streak,
+                        freezes: daily.freezes,
+                        lastScore: daily.lastScore,
+                        lastCorrect: daily.lastCorrect,
+                        playersToday: _playersToday,
+                        enabled: !_isLoading && !_loadFailed,
+                        onPlay: _startDailyChallenge,
                       ),
                     ],
                   ),
@@ -379,64 +484,110 @@ class _HomePageState extends State<HomePage> {
             ),
           ),
 
-          // ── Mode cards ───────────────────────────────────────
+          // ── Quick Play — one tap into a game, no setup ───────
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+              padding: const EdgeInsets.fromLTRB(20, AppSpace.xl, 20, 0),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    l10n.gameModes,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: Theme.of(context).colorScheme.onSurface.withOpacity(0.6),
-                      letterSpacing: 0.8,
-                    ),
+                  // Play opens the options rather than launching straight in:
+                  // starting a game the player never configured is confusing,
+                  // and the setup screen already carries their last choices, so
+                  // a repeat game is still just two taps.
+                  ChunkyButton(
+                    label: l10n.play,
+                    icon: Icons.play_arrow_rounded,
+                    subtitle: l10n.playTagline,
+                    height: 64,
+                    fontSize: 19,
+                    onPressed: (_isLoading || _loadFailed)
+                        ? null
+                        : () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                  builder: (_) => const PlaySetupPage()),
+                            ),
                   ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      _ModeCard(
-                        icon: Icons.bolt_rounded,
-                        label: l10n.speedMode,
-                        color: const Color(0xFFEF4444),
-                        enabled: !_isLoading && !_loadFailed,
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => SpeedModePage(countries: _allCountries),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      _ModeCard(
-                        icon: Icons.map_rounded,
-                        label: l10n.battleMode,
-                        color: AppColors.secondary,
-                        enabled: !_isLoading && !_loadFailed,
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => ContinentBattlePage(countries: _allCountries),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      _ModeCard(
-                        icon: Icons.auto_stories_rounded,
-                        label: l10n.learn,
-                        color: AppColors.accent,
-                        enabled: !_isLoading && !_loadFailed,
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => LearnPage(countries: _allCountries),
-                          ),
-                        ),
-                      ),
-                    ],
+                  // Practising your own misses belongs beside Play, not
+                  // stranded between two unrelated sections.
+                  if (mp.hasMistakes && !_isLoading) ...[
+                    const SizedBox(height: AppSpace.m),
+                    _ReviewBanner(
+                      count: mp.mistakenCca2s.length,
+                      onTap: () => _startReview(context, mp),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+
+          // ── Other games ──────────────────────────────────────
+          // Full-width rows with a plain description of what each mode is.
+          // Squeezed into a three-across grid the subtitles had room for only
+          // "60s", "6 ★" and "249" — numbers that tell a new player nothing
+          // about what they are choosing.
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, AppSpace.xl, 20, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _SectionLabel(l10n.otherGames),
+                  const SizedBox(height: AppSpace.m),
+                  ChunkyTile(
+                    icon: Icons.bolt_rounded,
+                    title: l10n.speedMode,
+                    subtitle: l10n.speedTagline,
+                    accent: AppColors.speed,
+                    height: 68,
+                    row: true,
+                    onPressed: (_isLoading || _loadFailed)
+                        ? null
+                        : () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    SpeedModePage(countries: _allCountries),
+                              ),
+                            ),
+                  ),
+                  const SizedBox(height: AppSpace.m),
+                  ChunkyTile(
+                    icon: Icons.map_rounded,
+                    title: l10n.continentsMode,
+                    subtitle: l10n.battleTagline,
+                    accent: AppColors.battle,
+                    height: 68,
+                    row: true,
+                    onPressed: (_isLoading || _loadFailed)
+                        ? null
+                        : () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => ContinentBattlePage(
+                                    countries: _allCountries),
+                              ),
+                            ),
+                  ),
+                  const SizedBox(height: AppSpace.m),
+                  ChunkyTile(
+                    icon: Icons.auto_stories_rounded,
+                    title: l10n.learnMode,
+                    subtitle: l10n.learnTagline,
+                    accent: AppColors.learn,
+                    height: 68,
+                    row: true,
+                    onPressed: (_isLoading || _loadFailed)
+                        ? null
+                        : () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    LearnPage(countries: _allCountries),
+                              ),
+                            ),
                   ),
                 ],
               ),
@@ -477,64 +628,99 @@ class _HomePageState extends State<HomePage> {
               ),
             ),
 
-          // ── Review mistakes (if any) ─────────────────────────
-          if (mp.hasMistakes && !_isLoading)
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-                child: _ReviewBanner(
-                  count: mp.mistakenCca2s.length,
-                  onTap: () => _startReview(context, mp),
-                ),
-              ),
-            ),
-
-          // ── Social row (auth-gated) ─────────────────────────
+          // ── Where you stand ─────────────────────────────────
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-              child: Row(
+              padding: const EdgeInsets.fromLTRB(20, AppSpace.xl, 20, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: _SocialButton(
-                      icon: Icons.leaderboard_rounded,
-                      label: l10n.leaderboard,
-                      color: AppColors.gold,
-                      onTap: () => _requireAuth(context, () => const LeaderboardPage()),
+                  _SectionLabel(l10n.compete),
+                  const SizedBox(height: AppSpace.m),
+                  if (auth.isSignedIn)
+                    _RankStrip(profile: _userProfile, dailyStreak: daily.streak)
+                  else
+                    ChunkyButton(
+                      label: l10n.signInToCompete,
+                      icon: Icons.emoji_events_rounded,
+                      color: AppColors.brand,
+                      edgeColor: AppColors.brandEdge,
+                      height: 56,
+                      fontSize: 15,
+                      onPressed: () => _openProfile(context),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _SocialButton(
-                      icon: Icons.military_tech_rounded,
-                      label: l10n.achievements,
-                      color: const Color(0xFF14B8A6),
-                      onTap: () => _requireAuth(context, () => const AchievementsPage()),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _SocialButton(
-                      icon: Icons.people_rounded,
-                      label: 'Friends',
-                      color: const Color(0xFFEC4899),
-                      onTap: () => _requireAuth(
-                        context,
-                        () => FriendsPage(countries: _allCountries),
+                  const SizedBox(height: AppSpace.m),
+                  // Two per row: full labels, nothing truncated.
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ChunkyTile(
+                          icon: Icons.leaderboard_rounded,
+                          title: l10n.leaderboard,
+                          accent: AppColors.coin,
+                          height: 64,
+                          row: true,
+                          onPressed: () =>
+                              _requireAuth(context, () => const LeaderboardPage(),
+                              reason: l10n.signInForLeaderboard),
+                        ),
                       ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _SocialButton(
-                      icon: Icons.wifi_rounded,
-                      label: l10n.online,
-                      color: const Color(0xFF10B981),
-                      onTap: () => _requireAuth(
-                        context,
-                        () => MultiplayerLobbyPage(countries: _allCountries),
+                      const SizedBox(width: AppSpace.m),
+                      Expanded(
+                        child: ChunkyTile(
+                          icon: Icons.military_tech_rounded,
+                          title: l10n.achievements,
+                          accent: AppColors.learn,
+                          height: 64,
+                          row: true,
+                          onPressed: () =>
+                              _requireAuth(context, () => const AchievementsPage(),
+                              reason: l10n.signInForAchievements),
+                        ),
                       ),
-                    ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpace.m),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ChunkyTile(
+                          icon: Icons.people_rounded,
+                          title: l10n.friends,
+                          accent: AppColors.brand,
+                          height: 64,
+                          row: true,
+                          // Disabled until the countries are loaded: a
+                          // challenge sent from an empty list produces a room
+                          // with no flags in it.
+                          onPressed: (_isLoading || _loadFailed)
+                              ? null
+                              : () => _requireAuth(
+                                    context,
+                                    () => FriendsPage(countries: _allCountries),
+                                    reason: l10n.signInForFriends,
+                                  ),
+                        ),
+                      ),
+                      const SizedBox(width: AppSpace.m),
+                      Expanded(
+                        child: ChunkyTile(
+                          icon: Icons.wifi_rounded,
+                          title: l10n.online,
+                          accent: AppColors.action,
+                          height: 64,
+                          row: true,
+                          onPressed: (_isLoading || _loadFailed)
+                              ? null
+                              : () => _requireAuth(
+                                    context,
+                                    () => MultiplayerLobbyPage(
+                                        countries: _allCountries),
+                                    reason: l10n.signInForOnline,
+                                  ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -561,168 +747,265 @@ class _HomePageState extends State<HomePage> {
   }
 }
 
-// ─── Big Play Button ──────────────────────────────────────────────────────────
+// ─── Daily Challenge card ─────────────────────────────────────────────────────
 
-class _BigPlayButton extends StatelessWidget {
-  final String label;
+/// The home screen's headline: today's ten flags, the same for everybody.
+///
+/// Before playing it is a call to action; after playing it turns into a recap
+/// so the card never goes dead — it still shows the streak the player is
+/// protecting and what they scored.
+class _DailyChallengeCard extends StatelessWidget {
+  const _DailyChallengeCard({
+    required this.onOpenBoard,
+    required this.played,
+    required this.streak,
+    required this.freezes,
+    required this.lastScore,
+    required this.lastCorrect,
+    required this.playersToday,
+    required this.enabled,
+    required this.onPlay,
+  });
+
+  final VoidCallback onOpenBoard;
+  final bool played;
+  final int streak;
+  final int freezes;
+  final int lastScore;
+  final int lastCorrect;
+  final int? playersToday;
   final bool enabled;
-  final VoidCallback onTap;
-  const _BigPlayButton({required this.label, required this.enabled, required this.onTap});
+  final VoidCallback onPlay;
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: enabled ? onTap : null,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        height: 64,
-        decoration: BoxDecoration(
-          color: enabled ? Colors.white : Colors.white38,
-          borderRadius: BorderRadius.circular(20),
-          boxShadow: enabled
-              ? [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.2),
-                    blurRadius: 20,
-                    offset: const Offset(0, 8),
+    final l10n = AppLocalizations.of(context)!;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(AppSpace.l),
+      decoration: BoxDecoration(
+        // A dark scrim rather than a white one: white-on-blue washed out
+        // against the brighter sky header and the card stopped reading as a
+        // card at all.
+        color: Colors.black.withOpacity(0.10),
+        borderRadius: BorderRadius.circular(AppRadius.xl),
+        border: Border.all(color: Colors.white.withOpacity(0.35), width: 1.5),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.calendar_today_rounded,
+                  color: Colors.white, size: 18),
+              const SizedBox(width: AppSpace.s),
+              Expanded(
+                child: Text(
+                  l10n.dailyChallenge,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
                   ),
-                ]
-              : null,
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.play_arrow_rounded,
-              color: enabled ? AppColors.primary : Colors.white54,
-              size: 30,
+                ),
+              ),
+              if (streak > 0)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.local_fire_department_rounded,
+                        color: AppColors.streak, size: 18),
+                    const SizedBox(width: 3),
+                    Text(
+                      '$streak',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+              // Freezes in reserve, next to the flame they protect.
+              if (freezes > 0) ...[
+                const SizedBox(width: AppSpace.s),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.ac_unit_rounded,
+                        color: Color(0xFF7DD3FC), size: 14),
+                    const SizedBox(width: 2),
+                    Text(
+                      '$freezes',
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.85),
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: AppSpace.xs),
+          Text(
+            played
+                ? '${l10n.yourBest}: $lastCorrect/${DailyChallenge.questionCount} · $lastScore'
+                : l10n.dailyChallengeTagline,
+            style: TextStyle(
+              color: Colors.white.withOpacity(0.75),
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
             ),
-            const SizedBox(width: 8),
+          ),
+          const SizedBox(height: AppSpace.l),
+          ChunkyButton(
+            label: played ? l10n.todayBoard : l10n.startShort,
+            icon: played
+                ? Icons.check_circle_rounded
+                : Icons.calendar_today_rounded,
+            color: played ? AppColors.brand : AppColors.coin,
+            edgeColor: played ? AppColors.brandEdge : AppColors.coinEdge,
+            height: 54,
+            fontSize: 16,
+            // Once today is done the button becomes the way to the board,
+            // rather than a dead "Done today" with nothing behind it.
+            onPressed: played ? onOpenBoard : (enabled ? onPlay : null),
+          ),
+          if (playersToday != null && playersToday! > 0) ...[
+            const SizedBox(height: AppSpace.m),
             Text(
-              label,
+              '$playersToday ${l10n.playedToday}',
               style: TextStyle(
-                color: enabled ? AppColors.primary : Colors.white54,
-                fontSize: 22,
-                fontWeight: FontWeight.w900,
-                letterSpacing: 0.5,
+                color: Colors.white.withOpacity(0.6),
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
               ),
             ),
           ],
-        ),
+        ],
       ),
     );
   }
 }
 
-// ─── Mode Card ────────────────────────────────────────────────────────────────
+// ─── Section label ────────────────────────────────────────────────────────────
 
-class _ModeCard extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final Color color;
-  final bool enabled;
-  final VoidCallback onTap;
-  const _ModeCard({
+class _SectionLabel extends StatelessWidget {
+  const _SectionLabel(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      text.toUpperCase(),
+      style: TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w800,
+        letterSpacing: 1.0,
+        color: AppColors.inkSoftOf(context),
+      ),
+    );
+  }
+}
+
+// ─── Rank strip ───────────────────────────────────────────────────────────────
+
+/// Three numbers that answer "where do I stand?" without opening a page.
+class _RankStrip extends StatelessWidget {
+  const _RankStrip({required this.profile, required this.dailyStreak});
+
+  final UserProfile? profile;
+  final int dailyStreak;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final elo = profile?.eloRating ?? 1000;
+
+    return Row(
+      children: [
+        _RankChip(
+          icon: Icons.emoji_events_rounded,
+          value: EloTier.getTierName(elo),
+          label: '$elo ${l10n.eloRank}',
+          color: AppColors.coin,
+        ),
+        // Only once a day has actually been completed — before that a "0 day
+        // streak" chip is noise, and the streak is earned in the Daily
+        // Challenge alone.
+        if (dailyStreak > 0) ...[
+          const SizedBox(width: AppSpace.m),
+          _RankChip(
+            icon: Icons.local_fire_department_rounded,
+            value: '$dailyStreak',
+            label: l10n.dayStreak,
+            color: AppColors.streak,
+          ),
+        ],
+        const SizedBox(width: AppSpace.m),
+        _RankChip(
+          icon: Icons.stars_rounded,
+          value: '${profile?.totalScore ?? 0}',
+          label: l10n.globalScore,
+          color: AppColors.brand,
+        ),
+      ],
+    );
+  }
+}
+
+class _RankChip extends StatelessWidget {
+  const _RankChip({
     required this.icon,
+    required this.value,
     required this.label,
     required this.color,
-    required this.enabled,
-    required this.onTap,
   });
+
+  final IconData icon;
+  final String value;
+  final String label;
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
     return Expanded(
-      child: GestureDetector(
-        onTap: enabled ? onTap : null,
-        child: Container(
-          height: 82,
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(18),
-            boxShadow: [
-              BoxShadow(
-                color: color.withOpacity(0.12),
-                blurRadius: 12,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: color.withOpacity(0.12),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(icon, color: color, size: 20),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: enabled ? Colors.black87 : Colors.grey,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ─── Social Button ────────────────────────────────────────────────────────────
-
-class _SocialButton extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final Color color;
-  final VoidCallback onTap;
-  const _SocialButton({
-    required this.icon,
-    required this.label,
-    required this.color,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
       child: Container(
-        height: 52,
+        padding: const EdgeInsets.symmetric(
+            horizontal: AppSpace.m, vertical: AppSpace.m),
         decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: Colors.grey.shade100),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.03),
-              blurRadius: 6,
-              offset: const Offset(0, 2),
-            ),
-          ],
+          color: AppColors.surfaceOf(context),
+          borderRadius: BorderRadius.circular(AppRadius.m),
+          border: Border.all(color: AppColors.borderOf(context)),
         ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
             Icon(icon, color: color, size: 18),
-            const SizedBox(width: 5),
-            Flexible(
-              child: Text(
-                label,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.black87,
-                ),
+            const SizedBox(height: AppSpace.s),
+            Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+                color: AppColors.inkOf(context),
+              ),
+            ),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w600,
+                color: AppColors.inkSoftOf(context),
               ),
             ),
           ],
@@ -731,6 +1014,7 @@ class _SocialButton extends StatelessWidget {
     );
   }
 }
+
 
 // ─── Challenge Dialog ─────────────────────────────────────────────────────────
 
@@ -789,7 +1073,7 @@ class _ChallengeDialog extends StatelessWidget {
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                       padding: const EdgeInsets.symmetric(vertical: 14),
                     ),
-                    child: const Text('Decline', style: TextStyle(fontWeight: FontWeight.bold)),
+                    child: Text(AppLocalizations.of(context)!.decline, style: TextStyle(fontWeight: FontWeight.bold)),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -803,7 +1087,7 @@ class _ChallengeDialog extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(vertical: 14),
                       elevation: 0,
                     ),
-                    child: const Text('Accept!', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                    child: Text(AppLocalizations.of(context)!.accept, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
                   ),
                 ),
               ],
@@ -829,7 +1113,7 @@ class _DailyQuestsCard extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
+        color: AppColors.surfaceOf(context),
         borderRadius: BorderRadius.circular(20),
         boxShadow: [
           BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 12, offset: const Offset(0, 4)),
@@ -849,10 +1133,10 @@ class _DailyQuestsCard extends StatelessWidget {
                     color: const Color(0xFFF59E0B).withOpacity(0.12),
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const Center(child: Text('⚔️', style: TextStyle(fontSize: 16))),
+                  child: const Center(child: Icon(AppIcons.quest, size: 17, color: Color(0xFFF59E0B))),
                 ),
                 const SizedBox(width: 10),
-                const Text('Daily Quests', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                Text(AppLocalizations.of(context)!.dailyQuests, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
                 const Spacer(),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -860,7 +1144,7 @@ class _DailyQuestsCard extends StatelessWidget {
                     color: const Color(0xFFF59E0B).withOpacity(0.12),
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const Text('Today', style: TextStyle(fontSize: 11, color: Color(0xFFF59E0B), fontWeight: FontWeight.bold)),
+                  child: Text(AppLocalizations.of(context)!.today, style: TextStyle(fontSize: 11, color: Color(0xFFF59E0B), fontWeight: FontWeight.bold)),
                 ),
               ],
             ),
@@ -884,8 +1168,8 @@ class _DailyQuestsCard extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(quest.title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                            Text(quest.description, style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurface.withOpacity(0.55))),
+                            Text(quest.localizedTitle(context), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                            Text(quest.localizedDescription(context), style: TextStyle(fontSize: 11, color: AppColors.inkSoftOf(context))),
                           ],
                         ),
                       ),
@@ -902,7 +1186,7 @@ class _DailyQuestsCard extends StatelessWidget {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Text('🪙', style: TextStyle(fontSize: 10)),
+                            const Icon(AppIcons.coins, size: 12, color: Color(0xFFF59E0B)),
                             const SizedBox(width: 3),
                             Text(
                               '${quest.rewardCoins}',
@@ -930,7 +1214,7 @@ class _DailyQuestsCard extends StatelessWidget {
                           borderRadius: BorderRadius.circular(4),
                           child: LinearProgressIndicator(
                             value: pct,
-                            backgroundColor: Theme.of(context).colorScheme.outlineVariant,
+                            backgroundColor: AppColors.surfaceVariantOf(context),
                             valueColor: AlwaysStoppedAnimation<Color>(
                               isCompleted ? AppColors.success : AppColors.primary,
                             ),
@@ -941,7 +1225,7 @@ class _DailyQuestsCard extends StatelessWidget {
                       const SizedBox(width: 8),
                       Text(
                         '$progress/${quest.target}',
-                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Theme.of(context).colorScheme.onSurface.withOpacity(0.6)),
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.inkSoftOf(context)),
                       ),
                     ],
                   ),
@@ -999,3 +1283,193 @@ class _ReviewBanner extends StatelessWidget {
   }
 }
 
+
+// ─── Language toggle ──────────────────────────────────────────────────────────
+
+/// Both languages visible at once, the active one filled.
+///
+/// A dropdown made you tap, read a menu, then tap again — and a single "EN"
+/// label is ambiguous about whether it names the current language or the one
+/// you would switch to. With exactly two languages, showing both and
+/// highlighting the active one answers that at a glance and switches in one tap.
+class _LanguageToggle extends StatelessWidget {
+  const _LanguageToggle({
+    required this.current,
+    required this.onChanged,
+    this.onDark = false,
+  });
+
+  final String current;
+  final ValueChanged<String> onChanged;
+
+  /// True when the toggle sits on a neutral sheet rather than the blue header,
+  /// where the unselected label needs theme ink instead of translucent white.
+  final bool onDark;
+
+  static const _languages = [('en', 'EN'), ('ar', 'ع')];
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: AppLocalizations.of(context)!.language,
+      child: Container(
+        padding: const EdgeInsets.all(3),
+        decoration: BoxDecoration(
+          color: onDark
+              ? AppColors.surfaceVariantOf(context)
+              : Colors.black.withOpacity(0.16),
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: _languages.map((language) {
+            final (code, label) = language;
+            final selected = current == code;
+            return GestureDetector(
+              onTap: selected
+                  ? null
+                  : () {
+                      HapticFeedback.selectionClick();
+                      onChanged(code);
+                    },
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 160),
+                curve: Curves.easeOut,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: selected
+                      ? (onDark ? AppColors.primary : Colors.white)
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                ),
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    color: selected
+                        ? (onDark
+                            ? AppColors.onColor(AppColors.primary)
+                            : AppColors.primaryDark)
+                        : (onDark
+                            ? AppColors.inkSoftOf(context)
+                            : Colors.white70),
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            );
+          }).toList(),
+        ),
+      ),
+    );
+  }
+}
+
+// ─── Settings sheet ───────────────────────────────────────────────────────────
+
+/// Appearance and language, reachable with or without an account.
+class _SettingsSheet extends StatelessWidget {
+  const _SettingsSheet({required this.onProfile});
+
+  final VoidCallback onProfile;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final auth = context.watch<AuthService>();
+    final localeProv = context.watch<LocaleProvider>();
+
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          AppSpace.xl,
+          AppSpace.xl,
+          AppSpace.xl,
+          AppSpace.xl + MediaQuery.of(context).padding.bottom,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              l10n.settings,
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                color: AppColors.inkOf(context),
+              ),
+            ),
+            const SizedBox(height: AppSpace.xl),
+
+            // ── Appearance ──
+            Consumer<ThemeProvider>(
+              builder: (context, themeProv, _) => Row(
+                children: [
+                  Icon(
+                    themeProv.isDark
+                        ? Icons.dark_mode_rounded
+                        : Icons.light_mode_rounded,
+                    color: AppColors.inkSoftOf(context),
+                  ),
+                  const SizedBox(width: AppSpace.m),
+                  Expanded(
+                    child: Text(
+                      l10n.darkMode,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.inkOf(context),
+                      ),
+                    ),
+                  ),
+                  Switch(
+                    value: themeProv.isDark,
+                    onChanged: themeProv.setDark,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: AppSpace.l),
+
+            // ── Language ──
+            Row(
+              children: [
+                Icon(Icons.translate_rounded,
+                    color: AppColors.inkSoftOf(context)),
+                const SizedBox(width: AppSpace.m),
+                Expanded(
+                  child: Text(
+                    l10n.language,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.inkOf(context),
+                    ),
+                  ),
+                ),
+                _LanguageToggle(
+                  current: localeProv.locale.languageCode,
+                  onChanged: (code) => localeProv.setLocale(Locale(code)),
+                  onDark: true,
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpace.xl),
+
+            ChunkyButton(
+              label: auth.isSignedIn ? l10n.viewProfile : l10n.signIn,
+              icon: auth.isSignedIn
+                  ? Icons.person_rounded
+                  : Icons.login_rounded,
+              color: AppColors.brand,
+              edgeColor: AppColors.brandEdge,
+              height: 54,
+              fontSize: 16,
+              onPressed: onProfile,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

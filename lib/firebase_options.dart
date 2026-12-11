@@ -55,8 +55,10 @@ class DefaultFirebaseOptions {
 
   static const FirebaseOptions ios = FirebaseOptions(
     apiKey: 'AIzaSyCWGYiJDfWIomZHJ2iXntpo8pocAYZFVK8',
-    // App ID must match GOOGLE_APP_ID in ios/Runner/GoogleService-Info.plist
-    appId: '1:952231467952:ios:1477848ef85138e73f1475',
+    // App ID must match GOOGLE_APP_ID in ios/Runner/GoogleService-Info.plist.
+    // A mismatch causes FIRApp.configure to throw on iOS, which stalls the
+    // Metal first-frame commit and produces a black screen at launch.
+    appId: '1:952231467952:ios:710f1b07f99d64c03f1475',
     messagingSenderId: '952231467952',
     projectId: 'geo-guess-2001',
     storageBucket: 'geo-guess-2001.firebasestorage.app',
@@ -71,7 +73,7 @@ class DefaultFirebaseOptions {
   // Using iOS credentials as a temporary workaround for development.
   static const FirebaseOptions macos = FirebaseOptions(
     apiKey: 'AIzaSyCWGYiJDfWIomZHJ2iXntpo8pocAYZFVK8',
-    appId: '1:952231467952:ios:1477848ef85138e73f1475',
+    appId: '1:952231467952:ios:710f1b07f99d64c03f1475',
     messagingSenderId: '952231467952',
     projectId: 'geo-guess-2001',
     storageBucket: 'geo-guess-2001.firebasestorage.app',

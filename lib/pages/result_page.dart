@@ -3,6 +3,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:geoguess_flags/l10n/app_localizations.dart';
 import '../models/achievement.dart';
 import '../theme/app_theme.dart';
+import '../theme/app_icons.dart';
 
 class ResultPage extends StatelessWidget {
   final int score;
@@ -13,7 +14,17 @@ class ResultPage extends StatelessWidget {
   final List<String> newlyUnlockedAchievements;
   final String? continentName;
   final int? continentEarnedStars;
+
+  /// Null hides the replay button — used by the Daily Challenge, which is one
+  /// attempt a day.
   final void Function(BuildContext context)? onPlayAgain;
+
+  /// Daily Challenge streak after this run. Non-null marks a daily result.
+  final int? dailyStreak;
+
+  /// Resolves to the player's place on today's board, or null when the board
+  /// is unreachable (signed out or offline).
+  final Future<int?>? dailyRank;
 
   const ResultPage({
     super.key,
@@ -26,6 +37,8 @@ class ResultPage extends StatelessWidget {
     this.continentName,
     this.continentEarnedStars,
     this.onPlayAgain,
+    this.dailyStreak,
+    this.dailyRank,
   });
 
   double get _accuracy =>
@@ -52,12 +65,18 @@ class ResultPage extends StatelessWidget {
 
     return Scaffold(
       body: Container(
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [Color(0xFF1E1B4B), Color(0xFF312E81), Color(0xFFF0F4FF)],
-            stops: [0.0, 0.3, 0.55],
+            colors: [
+              AppColors.primaryDark,
+              AppColors.primary,
+              // Lands on the page canvas so the panel's rounded corners sit on
+              // matching ground instead of a pale band in dark mode.
+              AppColors.bgOf(context),
+            ],
+            stops: const [0.0, 0.3, 0.55],
           ),
         ),
         child: SafeArea(
@@ -142,12 +161,24 @@ class ResultPage extends StatelessWidget {
               // ── Stats panel ──────────────────────────────
               Expanded(
                 child: Container(
-                  padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
-                  decoration: const BoxDecoration(
-                    color: AppColors.background,
-                    borderRadius: BorderRadius.vertical(top: Radius.circular(36)),
+                  // The bottom inset matters: without it the last button sits
+                  // under the home indicator and gets cut in half on any
+                  // gesture-navigation iPhone.
+                  padding: EdgeInsets.fromLTRB(
+                    20,
+                    24,
+                    20,
+                    AppSpace.l + MediaQuery.of(context).padding.bottom,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.bgOf(context),
+                    borderRadius: const BorderRadius.vertical(top: Radius.circular(36)),
                   ),
                   child: Column(
+                    children: [
+                      Expanded(
+                        child: SingleChildScrollView(
+                          child: Column(
                     children: [
                       // Top stat row
                       Row(
@@ -183,6 +214,12 @@ class ResultPage extends StatelessWidget {
                       // Accuracy bar
                       _AccuracyBar(accuracy: _accuracy, delay: 750),
 
+                      // ── Daily Challenge recap ─────────────
+                      if (dailyStreak != null) ...[
+                        const SizedBox(height: 16),
+                        _DailyRecapPanel(streak: dailyStreak!, rank: dailyRank),
+                      ],
+
                       // ── Continent stars ───────────────────
                       if (continentName != null && continentEarnedStars != null) ...[
                         const SizedBox(height: 16),
@@ -200,7 +237,12 @@ class ResultPage extends StatelessWidget {
                         _UnlockedAchievementsPanel(ids: newlyUnlockedAchievements),
                       ],
 
-                      const Spacer(),
+                    ],
+                          ),
+                        ),
+                      ),
+
+                      const SizedBox(height: AppSpace.l),
 
                       // ── Buttons ──────────────────────────
                       SizedBox(
@@ -245,6 +287,9 @@ class ResultPage extends StatelessWidget {
                           .fadeIn(delay: 800.ms)
                           .slideY(begin: 0.3, end: 0),
 
+                      // The Daily Challenge has no replay — one attempt a day is
+                      // what makes the shared score worth comparing.
+                      if (dailyStreak == null) ...[
                       const SizedBox(height: 12),
 
                       SizedBox(
@@ -263,7 +308,7 @@ class ResultPage extends StatelessWidget {
                           style: OutlinedButton.styleFrom(
                             shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(16)),
-                            side: BorderSide(color: Colors.grey.shade300),
+                            side: BorderSide(color: AppColors.borderOf(context)),
                           ),
                           icon: const Icon(Icons.replay_rounded),
                           label: Text(
@@ -275,6 +320,7 @@ class ResultPage extends StatelessWidget {
                           .animate()
                           .fadeIn(delay: 900.ms)
                           .slideY(begin: 0.3, end: 0),
+                      ],
                     ],
                   ),
                 ),
@@ -284,6 +330,83 @@ class ResultPage extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+// ─── Daily Challenge recap ────────────────────────────────────────────────────
+
+/// Shown only after a Daily Challenge run: the streak it just extended, and the
+/// player's place on today's board once the network answers.
+class _DailyRecapPanel extends StatelessWidget {
+  const _DailyRecapPanel({required this.streak, required this.rank});
+
+  final int streak;
+  final Future<int?>? rank;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(AppSpace.l),
+      decoration: BoxDecoration(
+        gradient: AppColors.gradientDaily,
+        borderRadius: BorderRadius.circular(AppRadius.l),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 46,
+            height: 46,
+            decoration: BoxDecoration(
+              color: Colors.white.withOpacity(0.18),
+              borderRadius: BorderRadius.circular(AppRadius.s),
+            ),
+            child: const Icon(Icons.local_fire_department_rounded,
+                color: AppColors.streak, size: 26),
+          ),
+          const SizedBox(width: AppSpace.m),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  streak == 1 ? AppLocalizations.of(context)!.streakStarted : AppLocalizations.of(context)!.dayStreakCount(streak),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                FutureBuilder<int?>(
+                  future: rank,
+                  builder: (context, snapshot) {
+                    final String text;
+                    if (rank == null) {
+                      text = AppLocalizations.of(context)!.signInToCompare;
+                    } else if (snapshot.connectionState == ConnectionState.waiting) {
+                      text = AppLocalizations.of(context)!.findingYourPlace;
+                    } else if (snapshot.data == null) {
+                      text = AppLocalizations.of(context)!.scoreSavedLocally;
+                    } else {
+                      text = AppLocalizations.of(context)!.youPlacedToday(snapshot.data!);
+                    }
+                    return Text(
+                      text,
+                      style: TextStyle(
+                        color: Colors.white.withOpacity(0.85),
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ).animate().fadeIn(delay: 760.ms).slideY(begin: 0.2, end: 0);
   }
 }
 
@@ -310,7 +433,7 @@ class _StatCard extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 10),
         decoration: BoxDecoration(
-          color: AppColors.surface,
+          color: AppColors.surfaceOf(context),
           borderRadius: BorderRadius.circular(18),
           boxShadow: [
             BoxShadow(
@@ -334,16 +457,16 @@ class _StatCard extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               value,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 17,
                 fontWeight: FontWeight.w900,
-                color: Colors.black87,
+                color: AppColors.inkOf(context),
               ),
             ),
             const SizedBox(height: 3),
             Text(
               label,
-              style: TextStyle(fontSize: 10, color: Colors.grey.shade500),
+              style: TextStyle(fontSize: 10, color: AppColors.inkSoftOf(context)),
               textAlign: TextAlign.center,
             ),
           ],
@@ -373,17 +496,17 @@ class _ContinentStarsPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final label = stars == 3
-        ? 'Mastered! ✨'
+        ? AppLocalizations.of(context)!.masteredLabel
         : stars == 2
-            ? 'Good job!'
+            ? AppLocalizations.of(context)!.goodJob
             : stars == 1
-                ? 'Keep going!'
-                : 'Try again';
+                ? AppLocalizations.of(context)!.keepGoing
+                : AppLocalizations.of(context)!.tryAgain;
 
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: AppColors.surfaceOf(context),
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: Colors.amber.withOpacity(stars > 0 ? 0.5 : 0.2)),
         boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 8, offset: const Offset(0, 2))],
@@ -395,13 +518,13 @@ class _ContinentStarsPanel extends StatelessWidget {
               const Icon(Icons.map_rounded, color: AppColors.secondary, size: 18),
               const SizedBox(width: 8),
               Text(
-                '$continentName Battle Result',
+                AppLocalizations.of(context)!.battleResult(continentName),
                 style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
               ),
               const Spacer(),
               Text(
-                '$correct / $total flags',
-                style: TextStyle(fontSize: 13, color: Colors.grey.shade600, fontWeight: FontWeight.w600),
+                AppLocalizations.of(context)!.correctOfTotalFlags(correct, total),
+                style: TextStyle(fontSize: 13, color: AppColors.inkSoftOf(context), fontWeight: FontWeight.w600),
               ),
             ],
           ),
@@ -413,7 +536,7 @@ class _ContinentStarsPanel extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 3),
                 child: Icon(
                   i < stars ? Icons.star_rounded : Icons.star_outline_rounded,
-                  color: i < stars ? Colors.amber : Colors.grey.shade300,
+                  color: i < stars ? Colors.amber : AppColors.borderOf(context),
                   size: 32,
                 ).animate(delay: Duration(milliseconds: 900 + i * 150))
                     .scale(duration: 400.ms, curve: Curves.elasticOut),
@@ -422,7 +545,7 @@ class _ContinentStarsPanel extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(label, style: TextStyle(
-            color: stars > 0 ? Colors.amber.shade700 : Colors.grey,
+            color: stars > 0 ? Colors.amber.shade700 : AppColors.inkSoftOf(context),
             fontWeight: FontWeight.w700,
             fontSize: 13,
           )),
@@ -459,9 +582,11 @@ class _UnlockedAchievementsPanel extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Text('🏅', style: TextStyle(fontSize: 16)),
+              const Icon(AppIcons.medal, size: 18, color: Color(0xFFF59E0B)),
               const SizedBox(width: 6),
-              Text('Achievement${achievements.length > 1 ? 's' : ''} Unlocked!',
+              Text(
+                  AppLocalizations.of(context)!
+                      .achievementsUnlockedCount(achievements.length),
                   style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: Color(0xFF92400E))),
             ],
           ),
@@ -485,8 +610,11 @@ class _UnlockedAchievementsPanel extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(a.title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                        Text(a.description, style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
+                        // This panel keeps its gold tint in both modes, so its
+                        // text must be pinned to the light-mode ink instead of
+                        // inheriting the theme's (white in dark mode).
+                        Text(a.localizedTitle(context), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.ink)),
+                        Text(a.localizedDescription(context), style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
                       ],
                     ),
                   ),
@@ -515,7 +643,7 @@ class _AccuracyBar extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: AppColors.surfaceOf(context),
         borderRadius: BorderRadius.circular(18),
         boxShadow: [
           BoxShadow(
@@ -554,7 +682,7 @@ class _AccuracyBar extends StatelessWidget {
               borderRadius: BorderRadius.circular(6),
               child: LinearProgressIndicator(
                 value: value,
-                backgroundColor: Colors.grey.shade100,
+                backgroundColor: AppColors.surfaceVariantOf(context),
                 valueColor: AlwaysStoppedAnimation<Color>(color),
                 minHeight: 10,
               ),

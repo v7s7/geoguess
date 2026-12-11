@@ -1,6 +1,13 @@
 class UserProfile {
   final String uid;
   final String username;
+
+  /// Only ever populated from profiles written before the field was dropped.
+  ///
+  /// Emails are no longer stored in Firestore: every signed-in player can read
+  /// every profile (friends lists and challenge cards need the usernames), so
+  /// keeping addresses here would hand the whole user list to any account. The
+  /// signed-in player's own address comes from FirebaseAuth instead.
   final String email;
   final int totalScore;
   final int gamesPlayed;
@@ -8,6 +15,7 @@ class UserProfile {
   final int streak;
   final String? lastPlayedDate; // YYYY-MM-DD
   final int speedHighScore;
+  final int capitalsGames;
   final List<String> achievements;
   final Map<String, int> continentStars; // {Africa: 3, Europe: 2, ...}
   final List<Map<String, String>> friends; // [{uid, username}, ...]
@@ -21,16 +29,24 @@ class UserProfile {
   final List<String> ownedCosmetics;
   final String? activeAvatarBorder;
 
+  /// Whether this account owns the premium unlock.
+  ///
+  /// Kept on the account rather than only in device storage so the purchase
+  /// follows the player to a new phone and survives a reinstall. Local storage
+  /// stays as the offline cache, not the source of truth.
+  final bool isPremium;
+
   const UserProfile({
     required this.uid,
     required this.username,
-    required this.email,
+    this.email = '',
     this.totalScore = 0,
     this.gamesPlayed = 0,
     this.gamesWon = 0,
     this.streak = 0,
     this.lastPlayedDate,
     this.speedHighScore = 0,
+    this.capitalsGames = 0,
     this.achievements = const [],
     this.continentStars = const {},
     this.friends = const [],
@@ -40,12 +56,15 @@ class UserProfile {
     this.questProgress = const {},
     this.ownedCosmetics = const [],
     this.activeAvatarBorder,
+    this.isPremium = false,
   });
 
   factory UserProfile.fromMap(String uid, Map<String, dynamic> data) {
     return UserProfile(
       uid: uid,
       username: data['username'] ?? 'Player',
+      // Still parsed so profiles written before the field was dropped keep
+      // working; new profiles never store it.
       email: data['email'] ?? '',
       totalScore: (data['totalScore'] ?? 0) as int,
       gamesPlayed: (data['gamesPlayed'] ?? 0) as int,
@@ -53,6 +72,7 @@ class UserProfile {
       streak: (data['streak'] ?? 0) as int,
       lastPlayedDate: data['lastPlayedDate'] as String?,
       speedHighScore: (data['speedHighScore'] ?? 0) as int,
+      capitalsGames: (data['capitalsGames'] ?? 0) as int,
       achievements: List<String>.from(data['achievements'] ?? []),
       continentStars: {
         for (final e in ((data['continentStars'] as Map<String, dynamic>?) ?? {}).entries)
@@ -74,19 +94,20 @@ class UserProfile {
       },
       ownedCosmetics: List<String>.from(data['ownedCosmetics'] ?? []),
       activeAvatarBorder: data['activeAvatarBorder'] as String?,
+      isPremium: data['isPremium'] as bool? ?? false,
     );
   }
 
   Map<String, dynamic> toMap() => {
         'username': username,
         'usernameLower': username.toLowerCase(),
-        'email': email,
         'totalScore': totalScore,
         'gamesPlayed': gamesPlayed,
         'gamesWon': gamesWon,
         'streak': streak,
         'lastPlayedDate': lastPlayedDate,
         'speedHighScore': speedHighScore,
+        'capitalsGames': capitalsGames,
         'achievements': achievements,
         'continentStars': continentStars,
         'friends': friends,
@@ -96,6 +117,7 @@ class UserProfile {
         'questProgress': questProgress,
         'ownedCosmetics': ownedCosmetics,
         'activeAvatarBorder': activeAvatarBorder,
+        'isPremium': isPremium,
       };
 
   UserProfile copyWith({
@@ -106,6 +128,7 @@ class UserProfile {
     int? streak,
     String? lastPlayedDate,
     int? speedHighScore,
+    int? capitalsGames,
     List<String>? achievements,
     Map<String, int>? continentStars,
     List<Map<String, String>>? friends,
@@ -115,6 +138,7 @@ class UserProfile {
     Map<String, int>? questProgress,
     List<String>? ownedCosmetics,
     String? activeAvatarBorder,
+    bool? isPremium,
   }) =>
       UserProfile(
         uid: uid,
@@ -126,6 +150,7 @@ class UserProfile {
         streak: streak ?? this.streak,
         lastPlayedDate: lastPlayedDate ?? this.lastPlayedDate,
         speedHighScore: speedHighScore ?? this.speedHighScore,
+        capitalsGames: capitalsGames ?? this.capitalsGames,
         achievements: achievements ?? this.achievements,
         continentStars: continentStars ?? this.continentStars,
         friends: friends ?? this.friends,
@@ -135,5 +160,6 @@ class UserProfile {
         questProgress: questProgress ?? this.questProgress,
         ownedCosmetics: ownedCosmetics ?? this.ownedCosmetics,
         activeAvatarBorder: activeAvatarBorder ?? this.activeAvatarBorder,
+        isPremium: isPremium ?? this.isPremium,
       );
 }

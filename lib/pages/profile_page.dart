@@ -6,10 +6,15 @@ import '../models/cosmetic_item.dart';
 import '../models/elo_tier.dart';
 import '../models/user_profile.dart';
 import '../services/auth_service.dart';
-import '../services/sound_service.dart';
+import '../services/haptics_service.dart';
 import '../services/user_service.dart';
+import '../services/daily_challenge_service.dart';
 import '../theme/app_theme.dart';
 import 'shop_page.dart';
+import 'package:geoguess_flags/l10n/app_localizations.dart';
+import '../theme/app_icons.dart';
+import '../config/app_links.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
@@ -21,15 +26,13 @@ class ProfilePage extends StatefulWidget {
 class _ProfilePageState extends State<ProfilePage> {
   UserProfile? _profile;
   bool _loading = true;
-  bool _sound = true;
   bool _haptic = true;
   StreamSubscription<UserProfile?>? _profileSub;
 
   @override
   void initState() {
     super.initState();
-    _sound = SoundService().soundEnabled;
-    _haptic = SoundService().hapticEnabled;
+    _haptic = HapticsService().enabled;
     _startListening();
   }
 
@@ -100,7 +103,7 @@ class _ProfilePageState extends State<ProfilePage> {
                           icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white),
                           onPressed: () => Navigator.pop(context),
                         ),
-                        const Text('Profile', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
+                        Text(AppLocalizations.of(context)!.profile, style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
                       ],
                     ),
                     const SizedBox(height: 12),
@@ -127,7 +130,7 @@ class _ProfilePageState extends State<ProfilePage> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Text('🪙', style: TextStyle(fontSize: 14)),
+                          const Icon(AppIcons.coins, size: 15, color: Colors.white),
                           const SizedBox(width: 5),
                           Text(
                             '${_profile?.geoCoins ?? 0} coins',
@@ -167,58 +170,50 @@ class _ProfilePageState extends State<ProfilePage> {
                         // Stats
                         Row(
                           children: [
-                            _StatBox('Games', '${_profile?.gamesPlayed ?? 0}', Icons.sports_esports_rounded, AppColors.primary),
+                            _StatBox(AppLocalizations.of(context)!.statGames, '${_profile?.gamesPlayed ?? 0}', Icons.sports_esports_rounded, AppColors.primary),
                             const SizedBox(width: 10),
-                            _StatBox('Wins', '${_profile?.gamesWon ?? 0}', Icons.emoji_events_rounded, Colors.amber),
+                            _StatBox(AppLocalizations.of(context)!.statWins, '${_profile?.gamesWon ?? 0}', Icons.emoji_events_rounded, Colors.amber),
                             const SizedBox(width: 10),
-                            _StatBox('🔥 Streak', '${_profile?.streak ?? 0}', Icons.local_fire_department_rounded, AppColors.warning),
+                            _StatBox(
+                              AppLocalizations.of(context)!.dayStreak,
+                              // Daily Challenge streak — the only streak the
+                              // app keeps now.
+                              '${context.watch<DailyChallengeService>().streak}',
+                              Icons.local_fire_department_rounded,
+                              AppColors.streak,
+                            ),
                           ],
                         ),
 
                         const SizedBox(height: 10),
                         Row(
                           children: [
-                            _StatBox('Score', '${_profile?.totalScore ?? 0}', Icons.star_rounded, AppColors.secondary),
+                            _StatBox(AppLocalizations.of(context)!.statScore, '${_profile?.totalScore ?? 0}', Icons.star_rounded, AppColors.secondary),
                             const SizedBox(width: 10),
-                            _StatBox('Speed HS', '${_profile?.speedHighScore ?? 0}', Icons.bolt, AppColors.error),
+                            _StatBox(AppLocalizations.of(context)!.speedHighScore, '${_profile?.speedHighScore ?? 0}', Icons.bolt, AppColors.error),
                             const SizedBox(width: 10),
-                            _StatBox('Badges', '${_profile?.achievements.length ?? 0}', Icons.military_tech_rounded, AppColors.success),
+                            _StatBox(AppLocalizations.of(context)!.statBadges, '${_profile?.achievements.length ?? 0}', Icons.military_tech_rounded, AppColors.success),
                           ],
                         ),
 
                         const SizedBox(height: 24),
 
-                        _SectionTitle('Settings'),
+                        _SectionTitle(AppLocalizations.of(context)!.settingsTitle),
                         Container(
                           decoration: BoxDecoration(
-                            color: Theme.of(context).colorScheme.surface,
+                            color: AppColors.surfaceOf(context),
                             borderRadius: BorderRadius.circular(16),
                             boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 8)],
                           ),
                           child: Column(
                             children: [
                               SwitchListTile(
-                                value: _sound,
-                                onChanged: (v) {
-                                  setState(() => _sound = v);
-                                  SoundService().soundEnabled = v;
-                                },
-                                title: const Text('Sound Effects', style: TextStyle(fontWeight: FontWeight.w600)),
-                                secondary: Container(
-                                  width: 36, height: 36,
-                                  decoration: BoxDecoration(color: AppColors.primary.withOpacity(0.1), borderRadius: BorderRadius.circular(10)),
-                                  child: const Icon(Icons.volume_up_rounded, color: AppColors.primary, size: 20),
-                                ),
-                                activeColor: AppColors.primary,
-                              ),
-                              const Divider(height: 1, indent: 16),
-                              SwitchListTile(
                                 value: _haptic,
                                 onChanged: (v) {
                                   setState(() => _haptic = v);
-                                  SoundService().hapticEnabled = v;
+                                  HapticsService().enabled = v;
                                 },
-                                title: const Text('Haptic Feedback', style: TextStyle(fontWeight: FontWeight.w600)),
+                                title: Text(AppLocalizations.of(context)!.hapticFeedback, style: TextStyle(fontWeight: FontWeight.w600)),
                                 secondary: Container(
                                   width: 36, height: 36,
                                   decoration: BoxDecoration(color: AppColors.secondary.withOpacity(0.1), borderRadius: BorderRadius.circular(10)),
@@ -226,13 +221,13 @@ class _ProfilePageState extends State<ProfilePage> {
                                 ),
                                 activeColor: AppColors.primary,
                               ),
-                              const Divider(height: 1, indent: 16),
+                              Divider(height: 1, indent: 16, color: AppColors.borderOf(context)),
                               // Dark mode toggle
                               Consumer<ThemeProvider>(
                                 builder: (ctx, themeProv, _) => SwitchListTile(
                                   value: themeProv.isDark,
                                   onChanged: (v) => themeProv.setDark(v),
-                                  title: const Text('Dark Mode', style: TextStyle(fontWeight: FontWeight.w600)),
+                                  title: Text(AppLocalizations.of(context)!.darkMode, style: TextStyle(fontWeight: FontWeight.w600)),
                                   secondary: Container(
                                     width: 36, height: 36,
                                     decoration: BoxDecoration(
@@ -244,6 +239,24 @@ class _ProfilePageState extends State<ProfilePage> {
                                   activeColor: AppColors.primary,
                                 ),
                               ),
+                              if (AppLinks.hasPrivacyPolicy) ...[
+                                Divider(height: 1, indent: 16, color: AppColors.borderOf(context)),
+                                _LinkTile(
+                                  icon: Icons.shield_outlined,
+                                  tint: AppColors.secondary,
+                                  label: AppLocalizations.of(context)!.privacyPolicy,
+                                  url: AppLinks.privacyPolicy,
+                                ),
+                              ],
+                              if (AppLinks.hasTermsOfService) ...[
+                                Divider(height: 1, indent: 16, color: AppColors.borderOf(context)),
+                                _LinkTile(
+                                  icon: Icons.description_outlined,
+                                  tint: AppColors.secondary,
+                                  label: AppLocalizations.of(context)!.termsOfService,
+                                  url: AppLinks.termsOfService,
+                                ),
+                              ],
                             ],
                           ),
                         ),
@@ -262,10 +275,11 @@ class _ProfilePageState extends State<ProfilePage> {
                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                               elevation: 0,
                             ),
-                            icon: const Text('🛍️', style: TextStyle(fontSize: 18)),
-                            label: const Text('Shop', style: TextStyle(fontWeight: FontWeight.bold)),
+                            icon: const Icon(AppIcons.shop, size: 20),
+                            label: Text(AppLocalizations.of(context)!.shop, style: TextStyle(fontWeight: FontWeight.bold)),
                           ),
                         ),
+
 
                         const SizedBox(height: 12),
 
@@ -284,12 +298,245 @@ class _ProfilePageState extends State<ProfilePage> {
                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                             ),
                             icon: const Icon(Icons.logout_rounded),
-                            label: const Text('Sign Out', style: TextStyle(fontWeight: FontWeight.bold)),
+                            label: Text(AppLocalizations.of(context)!.signOut, style: TextStyle(fontWeight: FontWeight.bold)),
+                          ),
+                        ),
+
+                        const SizedBox(height: 28),
+
+                        // Deliberately the last thing on the page, quiet rather
+                        // than a red button competing with Sign Out — the two
+                        // are one tap apart and only one of them is reversible.
+                        Center(
+                          child: TextButton(
+                            onPressed: _confirmDeleteAccount,
+                            style: TextButton.styleFrom(
+                              foregroundColor: AppColors.inkSoftOf(context),
+                            ),
+                            child: Text(
+                              AppLocalizations.of(context)!.deleteAccount,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                decoration: TextDecoration.underline,
+                              ),
+                            ),
                           ),
                         ),
                       ],
                     ),
                   ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _confirmDeleteAccount() async {
+    final l10n = AppLocalizations.of(context)!;
+    final auth = context.read<AuthService>();
+
+    final result = await showDialog<_DeleteResult>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _DeleteAccountDialog(
+        onConfirm: (password) =>
+            auth.deleteAccount(password: password, l10n: l10n),
+      ),
+    );
+
+    if (!mounted) return;
+    // Null covers a system back gesture, which is a cancel like any other.
+    switch (result) {
+      case null:
+      case _DeleteResult(deleted: false, error: null):
+        return;
+      case _DeleteResult(deleted: false, error: final message?):
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(message), backgroundColor: AppColors.error),
+        );
+      case _DeleteResult(deleted: true):
+        // The account is gone. The auth listener swaps the app back to the
+        // sign-in screen, so this page only has to get out of the way.
+        Navigator.of(context).popUntil((route) => route.isFirst);
+    }
+  }
+}
+
+/// Outcome of the delete dialog. Three states that a nullable String would
+/// have collapsed into two, with "cancelled" and "succeeded" both reading as
+/// null — which would have silently signed people out for pressing back.
+class _DeleteResult {
+  final bool deleted;
+  final String? error;
+
+  const _DeleteResult.deleted()
+      : deleted = true,
+        error = null;
+  const _DeleteResult.failed(String this.error) : deleted = false;
+  const _DeleteResult.cancelled()
+      : deleted = false,
+        error = null;
+}
+
+/// Opens a URL in the system browser, reporting failure rather than doing
+/// nothing — a settings row that silently ignores taps reads as a broken app.
+class _LinkTile extends StatelessWidget {
+  final IconData icon;
+  final Color tint;
+  final String label;
+  final String url;
+  const _LinkTile({
+    required this.icon,
+    required this.tint,
+    required this.label,
+    required this.url,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      onTap: () async {
+        final messenger = ScaffoldMessenger.of(context);
+        final failed = AppLocalizations.of(context)!.couldNotOpenLink;
+        final opened = await launchUrl(
+          Uri.parse(url),
+          mode: LaunchMode.externalApplication,
+        ).catchError((_) => false);
+        if (!opened) {
+          messenger.showSnackBar(SnackBar(content: Text(failed)));
+        }
+      },
+      leading: Container(
+        width: 36,
+        height: 36,
+        decoration: BoxDecoration(
+          color: tint.withOpacity(0.1),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Icon(icon, color: tint, size: 20),
+      ),
+      title: Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
+      trailing: Icon(Icons.open_in_new_rounded,
+          size: 18, color: AppColors.inkSoftOf(context)),
+    );
+  }
+}
+
+/// Confirmation for account deletion.
+///
+/// Requires the password rather than a "yes" tap for two reasons: Firebase
+/// rejects `delete()` on a sign-in older than a few minutes, and it stops a
+/// borrowed unlocked phone from wiping someone's account in two taps.
+///
+/// Pops with null on success, or a message on failure. Cancelling pops with a
+/// sentinel the caller treats as "nothing happened".
+class _DeleteAccountDialog extends StatefulWidget {
+  final Future<String?> Function(String password) onConfirm;
+  const _DeleteAccountDialog({required this.onConfirm});
+
+  @override
+  State<_DeleteAccountDialog> createState() => _DeleteAccountDialogState();
+}
+
+class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
+  final _controller = TextEditingController();
+  bool _working = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Keeps the confirm button in step with the field; without this it stays
+    // greyed out no matter what is typed, because nothing rebuilds.
+    _controller.addListener(_onChanged);
+  }
+
+  void _onChanged() => setState(() {});
+
+  @override
+  void dispose() {
+    _controller.removeListener(_onChanged);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    setState(() => _working = true);
+    final error = await widget.onConfirm(_controller.text);
+    if (!mounted) return;
+    if (error != null) {
+      setState(() => _working = false);
+      Navigator.pop(context, _DeleteResult.failed(error));
+      return;
+    }
+    Navigator.pop(context, const _DeleteResult.deleted());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+
+    return PopScope(
+      // A back gesture mid-delete would leave the purge running with no way to
+      // report what happened. Before that, backing out is free.
+      canPop: !_working,
+      child: AlertDialog(
+        title: Text(l10n.deleteAccountTitle),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(l10n.deleteAccountWarning),
+              const SizedBox(height: 16),
+              Text(
+                l10n.deleteAccountPasswordPrompt,
+                style: TextStyle(
+                    color: AppColors.inkSoftOf(context), fontSize: 13),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _controller,
+                obscureText: true,
+                enabled: !_working,
+                autofocus: true,
+                onSubmitted: (_) =>
+                    _controller.text.isEmpty || _working ? null : _submit(),
+                decoration: InputDecoration(
+                  labelText: l10n.password,
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+              if (_working) ...[
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    const SizedBox(width: 10),
+                    Flexible(
+                      child: Text(l10n.deleteAccountDeleting,
+                          style: const TextStyle(fontSize: 13)),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: _working
+                ? null
+                : () => Navigator.pop(context, const _DeleteResult.cancelled()),
+            child: Text(l10n.cancel),
+          ),
+          TextButton(
+            onPressed: _working || _controller.text.isEmpty ? null : _submit,
+            style: TextButton.styleFrom(foregroundColor: AppColors.error),
+            child: Text(l10n.deleteAccountConfirm),
           ),
         ],
       ),
@@ -320,7 +567,7 @@ class _StatBox extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
         decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surface,
+          color: AppColors.surfaceOf(context),
           borderRadius: BorderRadius.circular(14),
           boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 6)],
         ),
@@ -329,7 +576,7 @@ class _StatBox extends StatelessWidget {
             Icon(icon, color: color, size: 22),
             const SizedBox(height: 6),
             Text(value, style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: color)),
-            Text(label, style: TextStyle(fontSize: 10, color: Theme.of(context).colorScheme.onSurface.withOpacity(0.55)), textAlign: TextAlign.center),
+            Text(label, style: TextStyle(fontSize: 10, color: AppColors.inkSoftOf(context)), textAlign: TextAlign.center),
           ],
         ),
       ).animate().fadeIn(duration: 400.ms).slideY(begin: 0.1, end: 0),

@@ -1,30 +1,52 @@
-// This is a basic Flutter widget test.
+// Smoke tests for the bundled country data the whole game is built on.
 //
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
+// These deliberately avoid pumping the full app: GeoGuessApp starts Firebase,
+// in-app purchases and shared_preferences, none of which exist in a plain
+// `flutter test` environment.
 
-import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:geoguess_flags/main.dart';
+import 'package:geoguess_flags/services/country_api.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  TestWidgetsFlutterBinding.ensureInitialized();
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+  test('bundled asset loads the full country list', () async {
+    final countries = await CountryApi().fetchCountries();
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+    expect(countries.length, greaterThan(200));
+    expect(countries.every((c) => c.cca2.length == 2), isTrue);
+    expect(countries.every((c) => c.nameEn.isNotEmpty), isTrue);
+    expect(countries.every((c) => c.nameAr.isNotEmpty), isTrue);
+  });
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+  test('regions match the values the UI localizes', () async {
+    final countries = await CountryApi().fetchCountries();
+    const known = {
+      'Africa',
+      'Americas',
+      'Asia',
+      'Europe',
+      'Oceania',
+      'Antarctic',
+    };
+
+    expect(countries.map((c) => c.region).toSet().difference(known), isEmpty);
+  });
+
+  test('flag URLs point at lowercase country codes', () async {
+    final countries = await CountryApi().fetchCountries();
+    final france = countries.firstWhere((c) => c.cca2 == 'FR');
+
+    expect(france.flagUrl, 'https://flagcdn.com/w320/fr.png');
+    expect(france.nameEn, 'France');
+  });
+
+  test('loading never touches the network', () async {
+    // rootBundle is the only I/O; if this ever regresses to an HTTP call the
+    // test environment has no network and this would hang or throw.
+    await expectLater(CountryApi().fetchCountries(), completes);
+    expect(() => rootBundle.loadString('assets/data/countries.json'), returnsNormally);
   });
 }

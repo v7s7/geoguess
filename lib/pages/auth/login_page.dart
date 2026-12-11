@@ -4,10 +4,17 @@ import 'package:provider/provider.dart';
 import '../../services/auth_service.dart';
 import '../../theme/app_theme.dart';
 import 'signup_page.dart';
+import 'package:geoguess_flags/l10n/app_localizations.dart';
 
 class LoginPage extends StatefulWidget {
   final VoidCallback? onSkip;
-  const LoginPage({super.key, this.onSkip});
+
+  /// Why sign-in was asked for, e.g. "Sign in to appear on the leaderboard".
+  /// Shown instead of the generic greeting — "Welcome Back!" is the wrong
+  /// thing to say to someone who has never had an account.
+  final String? reason;
+
+  const LoginPage({super.key, this.onSkip, this.reason});
 
   @override
   State<LoginPage> createState() => _LoginPageState();
@@ -33,6 +40,7 @@ class _LoginPageState extends State<LoginPage> {
     setState(() { _loading = true; _error = null; });
 
     final err = await context.read<AuthService>().signIn(
+      l10n: AppLocalizations.of(context)!,
       email: _emailCtrl.text,
       password: _passwordCtrl.text,
     );
@@ -55,7 +63,7 @@ class _LoginPageState extends State<LoginPage> {
                 child: widget.onSkip != null
                     ? TextButton(
                         onPressed: widget.onSkip,
-                        child: const Text('Skip', style: TextStyle(color: Colors.white70)),
+                        child: Text(AppLocalizations.of(context)!.skip, style: TextStyle(color: Colors.white70)),
                       )
                     : IconButton(
                         icon: const Icon(Icons.close, color: Colors.white70),
@@ -80,13 +88,13 @@ class _LoginPageState extends State<LoginPage> {
                         ).animate().scale(duration: 500.ms, curve: Curves.elasticOut),
 
                         const SizedBox(height: 20),
-                        const Text(
-                          'Welcome Back!',
+                        Text(
+                          AppLocalizations.of(context)!.welcomeBack,
                           style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: Colors.white),
                         ).animate().fadeIn(delay: 100.ms),
                         const SizedBox(height: 6),
                         Text(
-                          'Sign in to track your progress',
+                          AppLocalizations.of(context)!.signInSubtitle,
                           style: TextStyle(color: Colors.white.withOpacity(0.7), fontSize: 15),
                         ).animate().fadeIn(delay: 200.ms),
 
@@ -97,8 +105,8 @@ class _LoginPageState extends State<LoginPage> {
                           controller: _emailCtrl,
                           keyboardType: TextInputType.emailAddress,
                           style: const TextStyle(color: Colors.white),
-                          decoration: _inputDeco('Email', Icons.email_rounded),
-                          validator: (v) => (v?.contains('@') ?? false) ? null : 'Enter a valid email',
+                          decoration: _inputDeco(AppLocalizations.of(context)!.email, Icons.email_rounded),
+                          validator: (v) => (v?.contains('@') ?? false) ? null : AppLocalizations.of(context)!.enterValidEmail,
                         ).animate().fadeIn(delay: 300.ms).slideY(begin: 0.2, end: 0),
 
                         const SizedBox(height: 16),
@@ -108,13 +116,13 @@ class _LoginPageState extends State<LoginPage> {
                           controller: _passwordCtrl,
                           obscureText: _obscure,
                           style: const TextStyle(color: Colors.white),
-                          decoration: _inputDeco('Password', Icons.lock_rounded).copyWith(
+                          decoration: _inputDeco(AppLocalizations.of(context)!.password, Icons.lock_rounded).copyWith(
                             suffixIcon: IconButton(
                               icon: Icon(_obscure ? Icons.visibility_rounded : Icons.visibility_off_rounded, color: Colors.white54),
                               onPressed: () => setState(() => _obscure = !_obscure),
                             ),
                           ),
-                          validator: (v) => (v?.length ?? 0) >= 6 ? null : 'Min 6 characters',
+                          validator: (v) => (v?.length ?? 0) >= 6 ? null : AppLocalizations.of(context)!.minChars6,
                         ).animate().fadeIn(delay: 400.ms).slideY(begin: 0.2, end: 0),
 
                         if (_error != null) ...[
@@ -152,7 +160,7 @@ class _LoginPageState extends State<LoginPage> {
                             ),
                             child: _loading
                                 ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
-                                : const Text('Sign In', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+                                : Text(AppLocalizations.of(context)!.signIn, style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
                           ),
                         ).animate().fadeIn(delay: 500.ms).slideY(begin: 0.2, end: 0),
 
@@ -162,14 +170,25 @@ class _LoginPageState extends State<LoginPage> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Text("Don't have an account? ", style: TextStyle(color: Colors.white.withOpacity(0.7))),
+                            Text('${AppLocalizations.of(context)!.noAccountYet} ', style: TextStyle(color: Colors.white.withOpacity(0.7))),
                             GestureDetector(
-                              onTap: () => Navigator.push(
-                                context,
-                                MaterialPageRoute(builder: (_) => const SignupPage()),
-                              ),
-                              child: const Text(
-                                'Sign Up',
+                              // Sign-up pops back here on success, so close
+                              // this page too — otherwise a player who just
+                              // created an account is left staring at a login
+                              // form they no longer need.
+                              onTap: () async {
+                                await Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                      builder: (_) => const SignupPage()),
+                                );
+                                if (!context.mounted) return;
+                                if (context.read<AuthService>().isSignedIn) {
+                                  Navigator.of(context).pop();
+                                }
+                              },
+                              child: Text(
+                                AppLocalizations.of(context)!.signUp,
                                 style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold),
                               ),
                             ),

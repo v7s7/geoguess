@@ -70,7 +70,7 @@ class _LearnPageState extends State<LearnPage> {
                             borderSide: BorderSide.none,
                           ),
                           filled: true,
-                          fillColor: Colors.white,
+                          fillColor: AppColors.surfaceOf(context),
                           contentPadding: const EdgeInsets.symmetric(vertical: 0),
                         ),
                         onChanged: (val) => setState(() => _searchQuery = val),
@@ -122,7 +122,9 @@ class _LearnPageState extends State<LearnPage> {
   Widget _buildFilterChip(String label, String value) {
     final isSelected = _selectedRegion == value;
     return Padding(
-      padding: const EdgeInsets.only(right: 8.0),
+      // Directional so the gap follows the reading direction — a hard `right`
+      // put the spacing on the wrong side of every chip in Arabic.
+      padding: const EdgeInsetsDirectional.only(end: 8.0),
       child: FilterChip(
         label: Text(label),
         selected: isSelected,
@@ -134,7 +136,7 @@ class _LearnPageState extends State<LearnPage> {
         selectedColor: Colors.indigo.shade100,
         checkmarkColor: Colors.indigo,
         labelStyle: TextStyle(
-          color: isSelected ? Colors.indigo : Colors.black87,
+          color: isSelected ? Colors.indigo : AppColors.inkOf(context),
           fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
         ),
       ),
@@ -154,7 +156,12 @@ class _LearnPageState extends State<LearnPage> {
               flex: 3,
               child: ClipRRect(
                 borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-                child: FlagBox(url: country.flagUrl, height: double.infinity),
+                child: FlagBox(
+                  asset: country.flagAsset,
+                  height: double.infinity,
+                  semanticLabel: AppLocalizations.of(context)!
+                      .flagOfCountry(country.localizedName(context)),
+                ),
               ),
             ),
             Expanded(
@@ -174,7 +181,7 @@ class _LearnPageState extends State<LearnPage> {
                     const SizedBox(height: 4),
                     Text(
                       l10n.tapToReveal,
-                      style: TextStyle(fontSize: 10, color: Colors.grey.shade600),
+                      style: TextStyle(fontSize: 10, color: AppColors.inkSoftOf(context)),
                       textAlign: TextAlign.center,
                     ),
                   ],
@@ -191,6 +198,7 @@ class _LearnPageState extends State<LearnPage> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      backgroundColor: AppColors.surfaceOf(context),
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (context) {
         return Padding(
@@ -200,11 +208,16 @@ class _LearnPageState extends State<LearnPage> {
             children: [
               Container(
                 width: 60, height: 6,
-                decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(3)),
+                decoration: BoxDecoration(color: AppColors.borderOf(context), borderRadius: BorderRadius.circular(3)),
               ),
               const SizedBox(height: 24),
               // Flag
-              FlagBox(url: country.flagUrl, height: 150),
+              FlagBox(
+                asset: country.flagAsset,
+                height: 150,
+                semanticLabel: AppLocalizations.of(context)!
+                    .flagOfCountry(country.localizedName(context)),
+              ),
               const SizedBox(height: 24),
               
               // Name
@@ -216,7 +229,7 @@ class _LearnPageState extends State<LearnPage> {
               const SizedBox(height: 8),
               Text(
                 country.nameEn, // Always show English name as subtitle for learners
-                style: TextStyle(fontSize: 16, color: Colors.grey.shade600),
+                style: TextStyle(fontSize: 16, color: AppColors.inkSoftOf(context)),
               ),
               const SizedBox(height: 32),
               
@@ -225,7 +238,8 @@ class _LearnPageState extends State<LearnPage> {
                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                 children: [
                   _buildHintItem(Icons.public, l10n.region, country.region),
-                  _buildHintItem(Icons.location_city, l10n.capital, country.capital),
+                  _buildHintItem(Icons.location_city, l10n.capital,
+                      country.localizedCapital(context)),
                 ],
               ),
               const SizedBox(height: 48),
@@ -241,12 +255,12 @@ class _LearnPageState extends State<LearnPage> {
       children: [
         CircleAvatar(
           radius: 24,
-          backgroundColor: AppColors.background,
+          backgroundColor: AppColors.surfaceVariantOf(context),
           child: Icon(icon, color: AppColors.primary),
         ),
         const SizedBox(height: 8),
-        Text(label, style: const TextStyle(fontSize: 12, color: Colors.grey)),
-        Text(value, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        Text(label, style: TextStyle(fontSize: 12, color: AppColors.inkSoftOf(context))),
+        Text(value, style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.inkOf(context))),
       ],
     );
   }

@@ -7,6 +7,7 @@ import '../../services/auth_service.dart';
 import '../../services/friends_service.dart';
 import '../../theme/app_theme.dart';
 import 'multiplayer_game_page.dart';
+import 'package:geoguess_flags/l10n/app_localizations.dart';
 
 class FriendsPage extends StatefulWidget {
   final List<Country> countries;
@@ -59,9 +60,9 @@ class _FriendsPageState extends State<FriendsPage>
                       icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white70),
                       onPressed: () => Navigator.pop(context),
                     ),
-                    const Text(
-                      'Friends',
-                      style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800),
+                    Text(
+                      AppLocalizations.of(context)!.friends,
+                      style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800),
                     ),
                   ],
                 ),
@@ -77,15 +78,15 @@ class _FriendsPageState extends State<FriendsPage>
                     labelColor: Colors.white,
                     unselectedLabelColor: Colors.white38,
                     indicatorColor: AppColors.primary,
-                    labelStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                    labelStyle: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
                     tabs: [
-                      const Tab(text: 'Friends'),
-                      const Tab(text: 'Find Players'),
+                      Tab(text: AppLocalizations.of(context)!.friends),
+                      Tab(text: AppLocalizations.of(context)!.findPlayers),
                       Tab(
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Text('Requests'),
+                            Text(AppLocalizations.of(context)!.requests),
                             if (count > 0) ...[
                               const SizedBox(width: 6),
                               Container(
@@ -169,7 +170,7 @@ class _FriendsTabState extends State<_FriendsTab> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to send challenge: $e'), behavior: SnackBarBehavior.floating),
+          SnackBar(content: Text('${AppLocalizations.of(context)!.failedToSendChallenge}: $e'), behavior: SnackBarBehavior.floating),
         );
       }
     }
@@ -232,8 +233,8 @@ class _FriendsTabState extends State<_FriendsTab> {
         if (friends.isEmpty) {
           return _buildEmpty(
             icon: Icons.people_outline_rounded,
-            message: 'No friends yet',
-            sub: 'Go to "Find Players" to add friends',
+            message: AppLocalizations.of(context)!.noFriendsYet,
+            sub: AppLocalizations.of(context)!.noFriendsHint,
           );
         }
         return ListView.builder(
@@ -269,20 +270,20 @@ class _FriendsTabState extends State<_FriendsTab> {
             child: CircularProgressIndicator(color: Colors.white, strokeWidth: 3),
           ),
           const SizedBox(height: 24),
-          const Text(
-            'Waiting for response...',
+          Text(
+            AppLocalizations.of(context)!.waitingForResponse,
             style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 8),
           Text(
-            'Your challenge has been sent',
+            AppLocalizations.of(context)!.challengeSent,
             style: TextStyle(color: Colors.white.withOpacity(0.6), fontSize: 14),
           ),
           const SizedBox(height: 40),
           TextButton.icon(
             onPressed: _cancelChallenge,
             icon: const Icon(Icons.close, color: Colors.white60),
-            label: const Text('Cancel', style: TextStyle(color: Colors.white60)),
+            label: Text(AppLocalizations.of(context)!.cancel, style: TextStyle(color: Colors.white60)),
           ),
         ],
       ).animate().fadeIn(),
@@ -337,12 +338,12 @@ class _FriendTile extends StatelessWidget {
                 gradient: const LinearGradient(colors: [Color(0xFF4F46E5), Color(0xFF7C3AED)]),
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: const Row(
+              child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(Icons.sports_esports_rounded, color: Colors.white, size: 16),
                   SizedBox(width: 6),
-                  Text('Challenge', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold)),
+                  Text(AppLocalizations.of(context)!.challenge, style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold)),
                 ],
               ),
             ),
@@ -352,7 +353,7 @@ class _FriendTile extends StatelessWidget {
           IconButton(
             icon: const Icon(Icons.person_remove_rounded, color: Colors.white38, size: 20),
             onPressed: onRemove,
-            tooltip: 'Remove friend',
+            tooltip: AppLocalizations.of(context)!.removeFriend,
           ),
         ],
       ),
@@ -402,7 +403,7 @@ class _SearchTabState extends State<_SearchTab> {
     if (!mounted) return;
 
     if (found == null) {
-      setState(() { _searching = false; _searchError = 'No user found with that username.'; });
+      setState(() { _searching = false; _searchError = AppLocalizations.of(context)!.noUserFound; });
       return;
     }
 
@@ -412,12 +413,14 @@ class _SearchTabState extends State<_SearchTab> {
     }
 
     final isFriend = await widget.service.areFriends(widget.uid, found['uid'] as String);
+    if (!mounted) return;
     if (isFriend) {
       setState(() { _searching = false; _result = found; _resultStatus = 'friend'; });
       return;
     }
 
     final hasPending = await widget.service.hasPendingRequestTo(widget.uid, found['uid'] as String);
+    if (!mounted) return;
     if (hasPending) {
       setState(() { _searching = false; _result = found; _resultStatus = 'pending'; });
       return;
@@ -451,7 +454,7 @@ class _SearchTabState extends State<_SearchTab> {
                   controller: _searchCtrl,
                   style: const TextStyle(color: Colors.white),
                   decoration: InputDecoration(
-                    hintText: 'Enter exact username...',
+                    hintText: AppLocalizations.of(context)!.enterExactUsername,
                     hintStyle: TextStyle(color: Colors.white.withOpacity(0.4)),
                     prefixIcon: const Icon(Icons.search_rounded, color: Colors.white54),
                     filled: true,
@@ -551,10 +554,10 @@ class _SearchTabState extends State<_SearchTab> {
 
   String _statusLabel() {
     switch (_resultStatus) {
-      case 'self': return 'That\'s you!';
-      case 'friend': return 'Already friends';
-      case 'pending': return 'Request sent';
-      default: return 'GeoGuess player';
+      case 'self': return AppLocalizations.of(context)!.thatsYou;
+      case 'friend': return AppLocalizations.of(context)!.alreadyFriends;
+      case 'pending': return AppLocalizations.of(context)!.requestSent;
+      default: return AppLocalizations.of(context)!.geoGuessPlayer;
     }
   }
 
@@ -568,7 +571,7 @@ class _SearchTabState extends State<_SearchTab> {
           color: Colors.white.withOpacity(0.1),
           borderRadius: BorderRadius.circular(10),
         ),
-        child: const Text('Pending', style: TextStyle(color: Colors.white60, fontSize: 13)),
+        child: Text(AppLocalizations.of(context)!.pending, style: TextStyle(color: Colors.white60, fontSize: 13)),
       );
     }
 
@@ -583,12 +586,12 @@ class _SearchTabState extends State<_SearchTab> {
         ),
         child: _actionLoading
             ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-            : const Row(
+            : Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(Icons.person_add_rounded, color: Colors.white, size: 16),
                   SizedBox(width: 6),
-                  Text('Add Friend', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold)),
+                  Text(AppLocalizations.of(context)!.addFriend, style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold)),
                 ],
               ),
       ),
@@ -617,8 +620,8 @@ class _RequestsTab extends StatelessWidget {
         if (requests.isEmpty) {
           return _buildEmpty(
             icon: Icons.mark_email_unread_rounded,
-            message: 'No pending requests',
-            sub: 'Friend requests will appear here',
+            message: AppLocalizations.of(context)!.noPendingRequests,
+            sub: AppLocalizations.of(context)!.requestsAppearHere,
           );
         }
         return ListView.builder(
@@ -691,7 +694,7 @@ class _RequestTileState extends State<_RequestTile> {
               children: [
                 Text(widget.request.fromUsername,
                     style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 15)),
-                Text('wants to be friends', style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 12)),
+                Text(AppLocalizations.of(context)!.wantsToBeFriends, style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 12)),
               ],
             ),
           ),
@@ -708,7 +711,7 @@ class _RequestTileState extends State<_RequestTile> {
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: const Color(0xFF10B981).withOpacity(0.5)),
                 ),
-                child: const Text('Accept', style: TextStyle(color: Color(0xFF10B981), fontSize: 13, fontWeight: FontWeight.bold)),
+                child: Text(AppLocalizations.of(context)!.accept, style: TextStyle(color: Color(0xFF10B981), fontSize: 13, fontWeight: FontWeight.bold)),
               ),
             ),
             const SizedBox(width: 8),
@@ -722,7 +725,7 @@ class _RequestTileState extends State<_RequestTile> {
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: Colors.white.withOpacity(0.2)),
                 ),
-                child: const Text('Decline', style: TextStyle(color: Colors.white60, fontSize: 13)),
+                child: Text(AppLocalizations.of(context)!.decline, style: TextStyle(color: Colors.white60, fontSize: 13)),
               ),
             ),
           ],

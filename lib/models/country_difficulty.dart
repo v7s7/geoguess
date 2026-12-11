@@ -11,7 +11,7 @@ class CountryDifficulty {
     'AF', 'AL', 'DZ', 'AO', 'AM', 'AZ', 'BH', 'BD', 'BY', 'BJ',
     'BO', 'BA', 'BW', 'BN', 'BF', 'BI', 'CM', 'CF', 'TD', 'CG',
     'CD', 'CR', 'HR', 'CU', 'CY', 'CZ', 'EC', 'ET', 'FJ', 'GA',
-    'GH', 'GT', 'GN', 'HT', 'HN', 'IQ', 'IR', 'IL', 'JM', 'JO',
+    'GH', 'GT', 'GN', 'HT', 'HN', 'IQ', 'IR', 'JM', 'JO',
     'KZ', 'KW', 'KG', 'LA', 'LB', 'LY', 'LT', 'LU', 'MG', 'MW',
     'ML', 'MR', 'MN', 'ME', 'MZ', 'MM', 'NA', 'NP', 'NI', 'NE',
     'MK', 'OM', 'PK', 'PA', 'PG', 'PY', 'QA', 'RS', 'RW', 'SN',

@@ -1,11 +1,26 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart'; // kIsWeb
-import 'package:flutter/material.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../startup_logger.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'analytics_service.dart';
+import 'user_service.dart';
 
 class PurchaseService extends ChangeNotifier {
+  /// Whether the store is wired up at all.
+  ///
+  /// False while the app ships free. The paywall is unreachable and no product
+  /// exists in App Store Connect, so every StoreKit call at launch is work that
+  /// can only fail — `queryProductDetails` would look up a product id that has
+  /// never been created. This app's worst bugs have been launch failures, so
+  /// the cheapest fix is not to make the call.
+  ///
+  /// Flip to true in the same change that makes a purchase reachable again, and
+  /// create the product in App Store Connect first — the two have to land
+  /// together or the button appears with nothing behind it.
+  static const bool storeEnabled = false;
+
   static const String premiumProductId = 'all_flags_pack';
   static const String _premiumKey = 'is_premium';
 
@@ -41,6 +56,13 @@ class PurchaseService extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       _isPremium = prefs.getBool(_premiumKey) ?? false;
       notifyListeners();
+
+      // Anyone who already owns the unlock keeps it — that is read above, from
+      // storage and from their account. Only the store itself is skipped.
+      if (!storeEnabled) {
+        startupLog('purchase service idle: store disabled');
+        return;
+      }
 
       // IAP plugin does not support Web — skip entirely to avoid
       // LateInitializationError from the platform channel setup.
@@ -88,7 +110,7 @@ class PurchaseService extends ChangeNotifier {
   }
 
   Future<void> buyPremium() async {
-    if (_isPremium) return;
+    if (!storeEnabled || _isPremium) return;
     _purchaseSuccess = false;
     _errorMessage = null;
 
@@ -121,6 +143,7 @@ class PurchaseService extends ChangeNotifier {
   }
 
   Future<void> restorePurchases() async {
+    if (!storeEnabled) return;
     if (kIsWeb) return; // no-op on Web
     _errorMessage = null;
     _isLoading = true;
@@ -143,8 +166,14 @@ class PurchaseService extends ChangeNotifier {
       if (purchase.productID == premiumProductId) {
         if (purchase.status == PurchaseStatus.purchased ||
             purchase.status == PurchaseStatus.restored) {
+          final wasPremium = _isPremium;
           await _setPremium(true);
           _purchaseSuccess = true;
+          // A restore is not a sale, so only a first-time unlock is recorded.
+          if (!wasPremium && purchase.status == PurchaseStatus.purchased) {
+            unawaited(AnalyticsService()
+                .purchaseCompleted(productId: premiumProductId));
+          }
         } else if (purchase.status == PurchaseStatus.error) {
           _errorMessage = purchase.error?.message ?? 'Purchase failed';
           _purchaseSuccess = false;
@@ -164,6 +193,44 @@ class PurchaseService extends ChangeNotifier {
     _isPremium = value;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_premiumKey, value);
+    notifyListeners();
+
+    // Local storage is the offline cache; the account is the record. Without
+    // this write the purchase is stranded on one device and a reinstall looks
+    // like it never happened.
+    if (value) {
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      if (uid != null) {
+        try {
+          await UserService().markPremium(uid);
+        } catch (_) {
+          // The player keeps their unlock either way — the local flag is
+          // already set. Restore Purchases will retry the write later.
+        }
+      }
+    }
+  }
+
+  /// Re-reads the entitlement from the signed-in account.
+  ///
+  /// Call after sign-in. This is what makes a purchase made on another device,
+  /// or before a reinstall, apply without the player having to find Restore
+  /// Purchases and guess that it is the thing they need.
+  Future<void> syncPremiumFromAccount() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
+
+    final owned = await UserService().fetchPremium(uid);
+    // Null means we could not tell. Only a definite true upgrades the device;
+    // a definite false never revokes, because the account may simply not have
+    // caught up with a purchase this device just made.
+    if (owned != true || _isPremium) return;
+
+    _isPremium = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_premiumKey, true);
+    } catch (_) {}
     notifyListeners();
   }
 

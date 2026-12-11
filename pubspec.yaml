@@ -1,7 +1,7 @@
 name: geoguess_flags
 description: A responsive flag guessing game.
 publish_to: 'none'
-version: 1.2.0+3
+version: 1.4.0+3
 
 environment:
   sdk: ">=3.2.0 <4.0.0"
@@ -24,9 +24,11 @@ dependencies:
   firebase_auth: ^5.3.1
   cloud_firestore: ^5.4.1
   # Sound & haptics
-  audioplayers: ^6.1.0
   # In-App Purchases
   in_app_purchase: ^3.1.13
+  url_launcher: ^6.3.2
+  firebase_crashlytics: ^4.3.10
+  firebase_analytics: ^11.6.0
 
 dev_dependencies:
   flutter_test:
@@ -53,5 +55,8 @@ flutter:
   uses-material-design: true
   generate: true
   assets:
+    - assets/data/countries.json
+    - assets/data/capitals_ar.json
+    - assets/flags/
     - assets/sounds/
     - assets/icon/

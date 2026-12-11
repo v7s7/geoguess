@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:provider/provider.dart';
+import '../models/country.dart' show kContinents, localizedRegionName;
 import '../models/elo_tier.dart';
 import '../services/auth_service.dart';
 import '../services/leaderboard_service.dart';
 import '../services/user_service.dart';
 import '../theme/app_theme.dart';
+import 'package:geoguess_flags/l10n/app_localizations.dart';
+import '../theme/app_icons.dart';
 
 class LeaderboardPage extends StatefulWidget {
   const LeaderboardPage({super.key});
@@ -27,18 +30,87 @@ class _LeaderboardPageState extends State<LeaderboardPage>
   bool _loading = true;
   String? _error;
 
+  /// Which continent the third tab is ranking. Asia is only the opening pick;
+  /// the chips switch it.
+  String _continent = 'Asia';
+  List<LeaderboardEntry> _continentEntries = [];
+  int _myContinentRank = 0;
+  bool _continentLoading = false;
+  String? _continentError;
+
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: 3, vsync: this);
+    // The rank badge shows whichever ranking the visible tab is about, so it
+    // has to rebuild when the tab changes.
+    _tabController.addListener(_onTabChanged);
     _load();
+  }
+
+  void _onTabChanged() {
+    if (_tabController.indexIsChanging) return;
+    setState(() {});
+    // Six continents is six queries, so the boards are fetched on arrival
+    // rather than up front with the other two tabs.
+    if (_tabController.index == 2 &&
+        _continentEntries.isEmpty &&
+        !_continentLoading) {
+      _loadContinent(_continent);
+    }
+  }
+
+  Future<void> _loadContinent(String continent) async {
+    setState(() {
+      _continent = continent;
+      _continentLoading = true;
+      _continentError = null;
+    });
+    try {
+      final uid = context.read<AuthService>().uid;
+      // Brings a pre-existing player's stars onto their leaderboard row before
+      // the board is read, so they are not missing from their own ranking.
+      if (uid != null) {
+        await UserService().syncContinentStarsToLeaderboard(uid);
+      }
+      final entries = await _service.getTopPlayersByContinent(continent);
+      final rank =
+          uid != null ? await _service.getMyContinentRank(uid, continent) : 0;
+      if (!mounted) return;
+      // A slow query for a continent the user already tapped away from must not
+      // overwrite the one now on screen.
+      if (continent != _continent) return;
+      setState(() {
+        _continentEntries = entries;
+        _myContinentRank = rank;
+        _continentLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      // Same guard as the success path: a failure for a continent the user has
+      // already tapped away from must not blank the board they are looking at.
+      if (continent != _continent) return;
+      setState(() {
+        _continentError = e.toString();
+        _continentLoading = false;
+      });
+    }
   }
 
   @override
   void dispose() {
+    _tabController.removeListener(_onTabChanged);
     _tabController.dispose();
     super.dispose();
   }
+
+  /// Rank for the ranking currently on screen — the ELO tab was showing the
+  /// global-score rank, which is a different number entirely.
+  int get _visibleRank => switch (_tabController.index) {
+        0 => _myRank,
+        1 => _myEloRank,
+        _ => _myContinentRank,
+      };
 
   Future<void> _load() async {
     try {
@@ -92,22 +164,31 @@ class _LeaderboardPageState extends State<LeaderboardPage>
                           icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white),
                           onPressed: () => Navigator.pop(context),
                         ),
-                        const Expanded(
-                          child: Text('🏆 Leaderboard',
-                              style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
+                        Expanded(
+                          child: Row(
+                            children: [
+                              const Icon(AppIcons.trophy, color: Colors.white, size: 22),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(AppLocalizations.of(context)!.leaderboard,
+                                    style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold),
+                                    overflow: TextOverflow.ellipsis),
+                              ),
+                            ],
+                          ),
                         ),
                         // My rank badge
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
-                            if (_myRank > 0)
+                            if (_visibleRank > 0)
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                 decoration: BoxDecoration(
                                   color: Colors.white.withOpacity(0.2),
                                   borderRadius: BorderRadius.circular(12),
                                 ),
-                                child: Text('Rank #$_myRank',
+                                child: Text(AppLocalizations.of(context)!.rankNumber(_visibleRank),
                                     style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
                               ),
                             const SizedBox(height: 2),
@@ -138,9 +219,10 @@ class _LeaderboardPageState extends State<LeaderboardPage>
                       labelColor: Colors.white,
                       unselectedLabelColor: Colors.white60,
                       labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                      tabs: const [
-                        Tab(text: 'Global Score'),
-                        Tab(text: 'ELO Rank'),
+                      tabs: [
+                        Tab(text: AppLocalizations.of(context)!.globalScore),
+                        Tab(text: AppLocalizations.of(context)!.eloRank),
+                        Tab(text: AppLocalizations.of(context)!.continentsTab),
                       ],
                     ),
                   ],
@@ -154,12 +236,13 @@ class _LeaderboardPageState extends State<LeaderboardPage>
             child: _loading
                 ? const Center(child: CircularProgressIndicator())
                 : _error != null
-                    ? Center(child: Text('Failed to load: $_error'))
+                    ? Center(child: Text('${AppLocalizations.of(context)!.failedToLoad}: $_error'))
                     : TabBarView(
                         controller: _tabController,
                         children: [
                           _buildScoreTab(myUid),
                           _buildEloTab(myUid),
+                          _buildContinentTab(myUid),
                         ],
                       ),
           ),
@@ -170,7 +253,7 @@ class _LeaderboardPageState extends State<LeaderboardPage>
 
   Widget _buildScoreTab(String? myUid) {
     if (_scoreEntries.isEmpty) {
-      return const Center(child: Text('No players yet. Be the first!'));
+      return Center(child: Text(AppLocalizations.of(context)!.noPlayersYet));
     }
     return Column(
       children: [
@@ -193,7 +276,7 @@ class _LeaderboardPageState extends State<LeaderboardPage>
 
   Widget _buildEloTab(String? myUid) {
     if (_eloEntries.isEmpty) {
-      return const Center(child: Text('No ELO data yet.'));
+      return Center(child: Text(AppLocalizations.of(context)!.noEloDataYet));
     }
     return ListView.builder(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -206,10 +289,88 @@ class _LeaderboardPageState extends State<LeaderboardPage>
     );
   }
 
+  Widget _buildContinentTab(String? myUid) {
+    final l10n = AppLocalizations.of(context)!;
+    return Column(
+      children: [
+        // Continent picker
+        SizedBox(
+          height: 56,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            itemCount: kContinents.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 8),
+            itemBuilder: (context, i) {
+              final continent = kContinents[i];
+              final selected = continent == _continent;
+              return ChoiceChip(
+                label: Text(localizedRegionName(context, continent)),
+                selected: selected,
+                // Re-tapping the current chip would refetch for nothing.
+                onSelected: (_) => selected ? null : _loadContinent(continent),
+                labelStyle: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
+                  color: selected ? Colors.white : AppColors.inkOf(context),
+                ),
+                selectedColor: AppColors.primary,
+                backgroundColor: AppColors.surfaceOf(context),
+                showCheckmark: false,
+              );
+            },
+          ),
+        ),
+        // "King of Asia" — names the board so the ranking is not ambiguous.
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
+          child: Row(
+            children: [
+              const Icon(AppIcons.crown, size: 18, color: Color(0xFFF59E0B)),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  l10n.kingOf(localizedRegionName(context, _continent)),
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14,
+                    color: AppColors.inkOf(context),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: _continentLoading
+              ? const Center(child: CircularProgressIndicator())
+              : _continentError != null
+                  ? Center(child: Text('${l10n.failedToLoad}: $_continentError'))
+                  : _continentEntries.isEmpty
+                      ? Center(child: Text(l10n.noContinentChampionsYet))
+                      : ListView.builder(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 4),
+                          itemCount: _continentEntries.length,
+                          itemBuilder: (context, i) {
+                            final e = _continentEntries[i];
+                            return _ContinentEntryTile(
+                              entry: e,
+                              continent: _continent,
+                              isMe: e.uid == myUid,
+                              delay: i * 30,
+                            );
+                          },
+                        ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildPodium(List<LeaderboardEntry> entries) {
     final top3 = entries.take(3).toList();
     return Container(
-      color: Theme.of(context).scaffoldBackgroundColor,
+      color: AppColors.bgOf(context),
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
@@ -240,11 +401,11 @@ class _PodiumItem extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.end,
         children: [
-          Text(rank == 1 ? '🥇' : rank == 2 ? '🥈' : '🥉', style: const TextStyle(fontSize: 24)),
+          Icon(AppIcons.podium(rank), size: 26, color: AppIcons.podiumColor(rank)),
           const SizedBox(height: 4),
-          Text(entry.username, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12), maxLines: 1, overflow: TextOverflow.ellipsis),
+          Text(entry.username, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppColors.inkOf(context)), maxLines: 1, overflow: TextOverflow.ellipsis),
           const SizedBox(height: 2),
-          Text('${entry.totalScore}', style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurface.withOpacity(0.6))),
+          Text('${entry.totalScore}', style: TextStyle(fontSize: 11, color: AppColors.inkSoftOf(context))),
           const SizedBox(height: 6),
           Container(
             height: height,
@@ -276,10 +437,10 @@ class _EntryTile extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
-        color: isMe ? AppColors.primary.withOpacity(0.08) : Theme.of(context).colorScheme.surface,
+        color: isMe ? AppColors.primary.withOpacity(0.08) : AppColors.surfaceOf(context),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: isMe ? AppColors.primary.withOpacity(0.4) : Theme.of(context).colorScheme.outlineVariant,
+          color: isMe ? AppColors.primary.withOpacity(0.4) : AppColors.borderOf(context),
           width: isMe ? 2 : 1,
         ),
         boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.03), blurRadius: 6)],
@@ -293,16 +454,16 @@ class _EntryTile extends StatelessWidget {
               style: TextStyle(
                 fontWeight: FontWeight.bold,
                 fontSize: 14,
-                color: entry.rank <= 3 ? Colors.amber.shade700 : Colors.grey,
+                color: entry.rank <= 3 ? Colors.amber.shade700 : AppColors.inkSoftOf(context),
               ),
             ),
           ),
           CircleAvatar(
             radius: 18,
-            backgroundColor: isMe ? AppColors.primary : Theme.of(context).colorScheme.outlineVariant,
+            backgroundColor: isMe ? AppColors.primary : AppColors.borderOf(context),
             child: Text(
               entry.username.isNotEmpty ? entry.username[0].toUpperCase() : '?',
-              style: TextStyle(fontWeight: FontWeight.bold, color: isMe ? Colors.white : Theme.of(context).colorScheme.onSurface),
+              style: TextStyle(fontWeight: FontWeight.bold, color: isMe ? Colors.white : AppColors.inkOf(context)),
             ),
           ),
           const SizedBox(width: 12),
@@ -312,25 +473,146 @@ class _EntryTile extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Text(entry.username, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                    Text(entry.username, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppColors.inkOf(context))),
                     if (isMe) ...[
                       const SizedBox(width: 6),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                         decoration: BoxDecoration(color: AppColors.primary, borderRadius: BorderRadius.circular(8)),
-                        child: const Text('You', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+                        child: Text(AppLocalizations.of(context)!.youLabel, style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
                       ),
                     ],
                   ],
                 ),
                 Text('${entry.gamesPlayed} games · ${entry.gamesWon} wins',
-                    style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurface.withOpacity(0.55))),
+                    style: TextStyle(fontSize: 11, color: AppColors.inkSoftOf(context))),
               ],
             ),
           ),
           Text(
             '${entry.totalScore}',
             style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: AppColors.primary),
+          ),
+        ],
+      ),
+    ).animate().fadeIn(delay: Duration(milliseconds: delay), duration: 300.ms).slideX(begin: 0.1, end: 0);
+  }
+}
+
+/// A row on a per-continent board: rank, player, and their stars for that
+/// continent out of three.
+class _ContinentEntryTile extends StatelessWidget {
+  final LeaderboardEntry entry;
+  final String continent;
+  final bool isMe;
+  final int delay;
+  const _ContinentEntryTile({
+    required this.entry,
+    required this.continent,
+    required this.isMe,
+    required this.delay,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final stars = entry.starsFor(continent);
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: isMe
+            ? AppColors.primary.withOpacity(0.08)
+            : AppColors.surfaceOf(context),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isMe
+              ? AppColors.primary.withOpacity(0.4)
+              : AppColors.borderOf(context),
+          width: isMe ? 2 : 1,
+        ),
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.03), blurRadius: 6)],
+      ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 32,
+            child: Text(
+              '#${entry.rank}',
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 14,
+                color: entry.rank <= 3
+                    ? Colors.amber.shade700
+                    : AppColors.inkSoftOf(context),
+              ),
+            ),
+          ),
+          CircleAvatar(
+            radius: 18,
+            backgroundColor:
+                isMe ? AppColors.primary : AppColors.borderOf(context),
+            child: Text(
+              entry.username.isNotEmpty ? entry.username[0].toUpperCase() : '?',
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                color: isMe ? Colors.white : AppColors.inkOf(context),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    entry.username,
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                      color: AppColors.inkOf(context),
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (isMe) ...[
+                  const SizedBox(width: 6),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: AppColors.primary,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      AppLocalizations.of(context)!.youLabel,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          // Three stars is the ceiling, so showing the empty ones tells a
+          // player how much headroom is left rather than just a number.
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: List.generate(
+              3,
+              (i) => Icon(
+                i < stars ? Icons.star_rounded : Icons.star_outline_rounded,
+                size: 18,
+                color: i < stars
+                    ? Colors.amber.shade600
+                    : AppColors.borderOf(context),
+              ),
+            ),
           ),
         ],
       ),
@@ -352,10 +634,10 @@ class _EloEntryTile extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
-        color: isMe ? AppColors.primary.withOpacity(0.08) : Theme.of(context).colorScheme.surface,
+        color: isMe ? AppColors.primary.withOpacity(0.08) : AppColors.surfaceOf(context),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: isMe ? AppColors.primary.withOpacity(0.4) : Theme.of(context).colorScheme.outlineVariant,
+          color: isMe ? AppColors.primary.withOpacity(0.4) : AppColors.borderOf(context),
           width: isMe ? 2 : 1,
         ),
         boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.03), blurRadius: 6)],
@@ -369,16 +651,16 @@ class _EloEntryTile extends StatelessWidget {
               style: TextStyle(
                 fontWeight: FontWeight.bold,
                 fontSize: 14,
-                color: entry.rank <= 3 ? Colors.amber.shade700 : Colors.grey,
+                color: entry.rank <= 3 ? Colors.amber.shade700 : AppColors.inkSoftOf(context),
               ),
             ),
           ),
           CircleAvatar(
             radius: 18,
-            backgroundColor: isMe ? AppColors.primary : Theme.of(context).colorScheme.outlineVariant,
+            backgroundColor: isMe ? AppColors.primary : AppColors.borderOf(context),
             child: Text(
               entry.username.isNotEmpty ? entry.username[0].toUpperCase() : '?',
-              style: TextStyle(fontWeight: FontWeight.bold, color: isMe ? Colors.white : Theme.of(context).colorScheme.onSurface),
+              style: TextStyle(fontWeight: FontWeight.bold, color: isMe ? Colors.white : AppColors.inkOf(context)),
             ),
           ),
           const SizedBox(width: 12),
@@ -388,13 +670,13 @@ class _EloEntryTile extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Text(entry.username, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                    Text(entry.username, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppColors.inkOf(context))),
                     if (isMe) ...[
                       const SizedBox(width: 6),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                         decoration: BoxDecoration(color: AppColors.primary, borderRadius: BorderRadius.circular(8)),
-                        child: const Text('You', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+                        child: Text(AppLocalizations.of(context)!.youLabel, style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
                       ),
                     ],
                   ],

@@ -8,12 +8,13 @@ import '../../models/country.dart';
 import '../../models/daily_quest.dart';
 import '../../services/auth_service.dart';
 import '../../services/multiplayer_service.dart';
-import '../../services/sound_service.dart';
+import '../../services/haptics_service.dart';
 import '../../services/user_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/flag_box.dart';
 import '../../widgets/quest_popup.dart';
 import 'multiplayer_lobby_page.dart';
+import '../../theme/app_icons.dart';
 
 class MultiplayerGamePage extends StatefulWidget {
   final List<Country> countries;
@@ -33,7 +34,7 @@ class MultiplayerGamePage extends StatefulWidget {
 
 class _MultiplayerGamePageState extends State<MultiplayerGamePage> {
   final _service = MultiplayerService();
-  final _sound = SoundService();
+  final _haptics = HapticsService();
   final _rnd = Random();
 
   StreamSubscription? _roomSub;
@@ -56,7 +57,6 @@ class _MultiplayerGamePageState extends State<MultiplayerGamePage> {
   static const _totalSeconds = 120;
   Timer? _gameTimer;
   int _secondsLeft = _totalSeconds;
-  bool _timerStarted = false;
   bool _timedOut = false;
 
   // ── Result screen state ───────────────────────────────────────────────────────
@@ -86,7 +86,6 @@ class _MultiplayerGamePageState extends State<MultiplayerGamePage> {
   // ── Timer ─────────────────────────────────────────────────────────────────────
 
   void _startGameTimer() {
-    _timerStarted = true;
     _gameTimer = Timer.periodic(const Duration(seconds: 1), (t) {
       if (!mounted) { t.cancel(); return; }
       if (_secondsLeft > 0) {
@@ -163,6 +162,12 @@ class _MultiplayerGamePageState extends State<MultiplayerGamePage> {
     return _cca2Map[_room!.flagCodes[_myIndex]];
   }
 
+  /// How many questions this room actually holds. Challenges and quick
+  /// matches each build their own flag list, so the room is the only
+  /// authority — trusting the service constant risks running off the end.
+  int get _totalQuestions =>
+      _room?.flagCodes.length ?? MultiplayerService.questionCount;
+
   // ── Answer logic ──────────────────────────────────────────────────────────────
 
   Future<void> _answer(Country selected) async {
@@ -173,7 +178,7 @@ class _MultiplayerGamePageState extends State<MultiplayerGamePage> {
     final isCorrect = selected.cca2 == correct.cca2;
     final newScore = _myScore + (isCorrect ? 100 : 0);
     final newIndex = _myIndex + 1;
-    final finished = newIndex >= MultiplayerService.questionCount;
+    final finished = newIndex >= _totalQuestions;
 
     setState(() {
       _answered = true;
@@ -183,7 +188,7 @@ class _MultiplayerGamePageState extends State<MultiplayerGamePage> {
       _myIndex = newIndex;
     });
 
-    if (isCorrect) _sound.playCorrect(); else _sound.playWrong();
+    if (isCorrect) _haptics.correct(); else _haptics.wrong();
 
     await _service.submitAnswer(
       roomId: widget.roomId,
@@ -197,10 +202,14 @@ class _MultiplayerGamePageState extends State<MultiplayerGamePage> {
     if (!mounted) return;
 
     if (finished) {
-      _gameTimer?.cancel();
+      // The clock is the only escape if the opponent never finishes, so it
+      // keeps running after you do. Cancelling it here stranded the winner on
+      // "waiting for opponent" with no way out but killing the app.
       setState(() => _gameFinished = true);
     } else {
-      final next = _cca2Map[_room!.flagCodes[newIndex]];
+      final next = newIndex < _room!.flagCodes.length
+          ? _cca2Map[_room!.flagCodes[newIndex]]
+          : null;
       if (next != null) {
         setState(() {
           _answered = false;
@@ -223,7 +232,7 @@ class _MultiplayerGamePageState extends State<MultiplayerGamePage> {
     final auth = context.read<AuthService>();
     final uid = auth.uid;
     final myName = widget.isPlayer1 ? room.player1Name : (room.player2Name ?? 'You');
-    final oppName = widget.isPlayer1 ? (room.player2Name ?? 'Opponent') : room.player1Name;
+    final oppName = widget.isPlayer1 ? (room.player2Name ?? AppLocalizations.of(context)!.opponentLabel) : room.player1Name;
     final myScore = widget.isPlayer1 ? room.player1Score : room.player2Score;
     final oppScore = widget.isPlayer1 ? room.player2Score : room.player1Score;
     final won = myScore > oppScore;
@@ -234,7 +243,9 @@ class _MultiplayerGamePageState extends State<MultiplayerGamePage> {
       if (won) await userSvc.unlockAchievement(uid, 'multiplayer_win');
       // ELO update
       final isDraw = myScore == oppScore;
-      await userSvc.updateElo(uid, won, isDraw);
+      final newElo = await userSvc.updateElo(uid, won, isDraw);
+      // 1300 is the Gold threshold in EloTier.
+      if (newElo >= 1300) await userSvc.unlockAchievement(uid, 'gold_rank');
       // Quest updates — always count the game, only count win when won
       final completedQuests = <DailyQuest>[];
       final todayQuests = QuestDefinitions.getForToday();
@@ -261,7 +272,7 @@ class _MultiplayerGamePageState extends State<MultiplayerGamePage> {
         _myName = myName;
         _oppName = oppName;
       });
-      if (won) _sound.playSuccess();
+      if (won) _haptics.success();
     }
   }
 
@@ -316,6 +327,7 @@ class _MultiplayerGamePageState extends State<MultiplayerGamePage> {
                             name: l10n.youLabel,
                             score: _myScore,
                             index: _myIndex,
+                            total: _totalQuestions,
                             isMe: true,
                           ),
                         ),
@@ -326,6 +338,7 @@ class _MultiplayerGamePageState extends State<MultiplayerGamePage> {
                             name: opponentName,
                             score: opponentScore,
                             index: opponentIndex,
+                            total: _totalQuestions,
                             isMe: false,
                           ),
                         ),
@@ -335,7 +348,9 @@ class _MultiplayerGamePageState extends State<MultiplayerGamePage> {
                     ClipRRect(
                       borderRadius: BorderRadius.circular(4),
                       child: LinearProgressIndicator(
-                        value: _myIndex / MultiplayerService.questionCount,
+                        value: _totalQuestions == 0
+                            ? 0
+                            : (_myIndex / _totalQuestions).clamp(0.0, 1.0),
                         backgroundColor: Colors.white.withOpacity(0.2),
                         valueColor: const AlwaysStoppedAnimation(Colors.white),
                         minHeight: 4,
@@ -343,7 +358,11 @@ class _MultiplayerGamePageState extends State<MultiplayerGamePage> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '${l10n.question} ${_myIndex + 1} / ${MultiplayerService.questionCount}',
+                      // _myIndex jumps to the total the instant the last answer
+                      // lands, and the result screen only replaces this 600ms
+                      // later. Unclamped, that window renders "Question 21 / 20".
+                      '${l10n.question} '
+                      '${(_myIndex + 1).clamp(1, _totalQuestions)} / $_totalQuestions',
                       style: TextStyle(color: Colors.white.withOpacity(0.7), fontSize: 12),
                     ),
                   ],
@@ -378,7 +397,11 @@ class _MultiplayerGamePageState extends State<MultiplayerGamePage> {
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(20),
-              child: FlagBox(url: flag.flagUrl, height: 160),
+              child: FlagBox(
+                asset: flag.flagAsset,
+                height: 160,
+                semanticLabel: AppLocalizations.of(context)!.flagToIdentify,
+              ),
             ),
           ).animate(key: ValueKey(flag.cca2)).fadeIn(duration: 300.ms).scale(begin: const Offset(0.95, 0.95), end: const Offset(1, 1)),
 
@@ -394,8 +417,8 @@ class _MultiplayerGamePageState extends State<MultiplayerGamePage> {
             children: _options.asMap().entries.map((e) {
               final i = e.key;
               final opt = e.value;
-              Color bg = Colors.white;
-              Color border = Colors.grey.shade200;
+              Color bg = AppColors.surfaceOf(context);
+              Color border = AppColors.borderOf(context);
 
               if (_answered) {
                 if (opt.cca2 == flag.cca2) { bg = AppColors.successLight; border = AppColors.success; }
@@ -417,7 +440,11 @@ class _MultiplayerGamePageState extends State<MultiplayerGamePage> {
                   child: Center(
                     child: Text(
                       opt.localizedName(context),
-                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 12,
+                        color: AppColors.onColor(bg),
+                      ),
                       textAlign: TextAlign.center,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -434,21 +461,75 @@ class _MultiplayerGamePageState extends State<MultiplayerGamePage> {
 
   Widget _buildWaitingForOpponent(AppLocalizations l10n) {
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const SizedBox(width: 48, height: 48, child: CircularProgressIndicator()),
-          const SizedBox(height: 20),
-          Text(
-            _timedOut ? 'Time\'s up! Waiting for opponent...' : l10n.waitingForOpponentFinish,
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 8),
-          Text('${l10n.score}: $_myScore', style: TextStyle(fontSize: 16, color: Colors.grey.shade600)),
-        ],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 32),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const SizedBox(width: 48, height: 48, child: CircularProgressIndicator()),
+            const SizedBox(height: 20),
+            Text(
+              _timedOut
+                  ? AppLocalizations.of(context)!.timesUpWaiting
+                  : l10n.waitingForOpponentFinish,
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            Text('${l10n.score}: $_myScore',
+                style: TextStyle(fontSize: 16, color: AppColors.inkSoftOf(context))),
+
+            // Says how long the wait can still last, so it does not read as a
+            // hang. Without this the screen looks identical whether the
+            // opponent is mid-question or has closed the app.
+            if (!_timedOut && _secondsLeft > 0) ...[
+              const SizedBox(height: 6),
+              Text(
+                l10n.opponentHasLeft(_timerLabel),
+                style: TextStyle(fontSize: 13, color: AppColors.inkSoftOf(context)),
+                textAlign: TextAlign.center,
+              ),
+            ],
+
+            const SizedBox(height: 28),
+
+            // The only way out used to be the clock, or killing the app. An
+            // opponent who quits mid-match should not be able to hold someone
+            // hostage for two minutes.
+            OutlinedButton.icon(
+              onPressed: _resultFinalized ? null : _endWaitingNow,
+              icon: const Icon(Icons.flag_rounded, size: 18),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.primary,
+                side: BorderSide(color: AppColors.primary.withOpacity(0.5)),
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12)),
+              ),
+              label: Text(l10n.endMatchNow,
+                  style: const TextStyle(fontWeight: FontWeight.bold)),
+            ),
+          ],
+        ),
       ),
     );
+  }
+
+  /// Ends the wait and scores the match as it stands.
+  ///
+  /// Same path the two-minute clock takes, just triggered by the player. The
+  /// opponent's score is whatever they have banked so far, which is the honest
+  /// result when someone walks away mid-match.
+  Future<void> _endWaitingNow() async {
+    if (_resultFinalized) return;
+    _gameTimer?.cancel();
+    final room = _room;
+    if (room == null) {
+      // No room means nothing to score against; leaving is the only sane exit.
+      if (mounted) Navigator.of(context).popUntil((r) => r.isFirst);
+      return;
+    }
+    await _finalizeResult(room);
   }
 
   // ── Result Screen ─────────────────────────────────────────────────────────────
@@ -462,25 +543,32 @@ class _MultiplayerGamePageState extends State<MultiplayerGamePage> {
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [Color(0xFF1E1B4B), Color(0xFF312E81), Color(0xFFF0F4FF)],
-            stops: [0.0, 0.35, 0.6],
+            colors: [Color(0xFF1E1B4B), Color(0xFF312E81), Color(0xFF4F46E5)],
+            stops: [0.0, 0.55, 1.0],
           ),
         ),
         child: SafeArea(
           child: Column(
             children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  child: Column(
+                    children: [
               const SizedBox(height: 32),
 
               // Trophy / emoji
-              Text(
-                isDraw ? '🤝' : (_iWon ? '🏆' : '😔'),
-                style: const TextStyle(fontSize: 80),
+              Icon(
+                isDraw ? AppIcons.draw : (_iWon ? AppIcons.win : AppIcons.loss),
+                size: 84,
+                color: isDraw
+                    ? const Color(0xFF94A3B8)
+                    : (_iWon ? const Color(0xFFF59E0B) : const Color(0xFF94A3B8)),
               ).animate().scale(duration: 600.ms, curve: Curves.elasticOut),
 
               const SizedBox(height: 12),
 
               Text(
-                isDraw ? 'It\'s a Draw!' : (_iWon ? 'You Won!' : 'You Lost!'),
+                isDraw ? AppLocalizations.of(context)!.itsADraw : (_iWon ? AppLocalizations.of(context)!.youWon : AppLocalizations.of(context)!.youLost),
                 style: TextStyle(
                   fontSize: 32,
                   fontWeight: FontWeight.w900,
@@ -516,18 +604,22 @@ class _MultiplayerGamePageState extends State<MultiplayerGamePage> {
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: Colors.amber.withOpacity(0.4)),
                   ),
-                  child: const Text(
-                    '⏱ Time ran out!',
+                  child: Text(
+                    '⏱ ${AppLocalizations.of(context)!.timeRanOut}',
                     style: TextStyle(color: Colors.amber, fontWeight: FontWeight.w600),
                   ),
                 ),
               ],
 
-              const Spacer(),
+                      const SizedBox(height: 24),
+                    ],
+                  ),
+                ),
+              ),
 
               // Buttons
               Padding(
-                padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
+                padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
                 child: Column(
                   children: [
                     SizedBox(
@@ -542,7 +634,7 @@ class _MultiplayerGamePageState extends State<MultiplayerGamePage> {
                           elevation: 0,
                         ),
                         icon: const Icon(Icons.replay_rounded),
-                        label: const Text('Rematch', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+                        label: Text(AppLocalizations.of(context)!.rematch, style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
                       ),
                     ).animate().fadeIn(delay: 500.ms).slideY(begin: 0.2, end: 0),
                     const SizedBox(height: 12),
@@ -557,7 +649,7 @@ class _MultiplayerGamePageState extends State<MultiplayerGamePage> {
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                         ),
                         icon: const Icon(Icons.home_rounded),
-                        label: const Text('Go Home', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                        label: Text(AppLocalizations.of(context)!.goHome, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
                       ),
                     ).animate().fadeIn(delay: 600.ms).slideY(begin: 0.2, end: 0),
                   ],
@@ -606,8 +698,9 @@ class _PlayerScoreBox extends StatelessWidget {
   final String name;
   final int score;
   final int index;
+  final int total;
   final bool isMe;
-  const _PlayerScoreBox({required this.name, required this.score, required this.index, required this.isMe});
+  const _PlayerScoreBox({required this.name, required this.score, required this.index, required this.total, required this.isMe});
 
   @override
   Widget build(BuildContext context) {
@@ -616,7 +709,7 @@ class _PlayerScoreBox extends StatelessWidget {
       children: [
         Text(name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13), overflow: TextOverflow.ellipsis),
         Text('$score pts', style: TextStyle(color: Colors.white.withOpacity(0.9), fontWeight: FontWeight.w900, fontSize: 18)),
-        Text('Q$index/${MultiplayerService.questionCount}', style: TextStyle(color: Colors.white.withOpacity(0.6), fontSize: 11)),
+        Text('${AppLocalizations.of(context)!.questionShort}$index/$total', style: TextStyle(color: Colors.white.withOpacity(0.6), fontSize: 11)),
       ],
     );
   }
@@ -633,7 +726,7 @@ class _ResultPillar extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        if (isWinner) const Text('🏆', style: TextStyle(fontSize: 26)),
+        if (isWinner) const Icon(AppIcons.win, size: 26, color: Color(0xFFF59E0B)),
         CircleAvatar(
           radius: 30,
           backgroundColor: isMe
@@ -650,11 +743,20 @@ class _ResultPillar extends StatelessWidget {
             overflow: TextOverflow.ellipsis),
         const SizedBox(height: 4),
         Text(
-          '$score pts',
+          '$score',
           style: TextStyle(
-            fontSize: 22,
+            fontSize: 30,
+            height: 1.05,
             fontWeight: FontWeight.w900,
             color: isWinner ? Colors.greenAccent : Colors.redAccent.shade100,
+          ),
+        ),
+        Text(
+          AppLocalizations.of(context)!.points,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: Colors.white.withOpacity(0.55),
           ),
         ),
       ],

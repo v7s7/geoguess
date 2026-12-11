@@ -5,8 +5,11 @@ import 'package:provider/provider.dart';
 import '../models/cosmetic_item.dart';
 import '../models/user_profile.dart';
 import '../services/auth_service.dart';
+import '../services/daily_challenge_service.dart';
 import '../services/user_service.dart';
 import '../theme/app_theme.dart';
+import 'package:geoguess_flags/l10n/app_localizations.dart';
+import '../theme/app_icons.dart';
 
 class ShopPage extends StatefulWidget {
   const ShopPage({super.key});
@@ -16,8 +19,12 @@ class ShopPage extends StatefulWidget {
 }
 
 class _ShopPageState extends State<ShopPage> {
+  static const int _freezePrice = 150;
+
   UserProfile? _profile;
   bool _loading = true;
+  bool _buyingFreeze = false;
+  bool _collectorChecked = false;
   StreamSubscription<UserProfile?>? _sub;
 
   @override
@@ -33,9 +40,24 @@ class _ShopPageState extends State<ShopPage> {
       return;
     }
     _sub = UserService().watchProfile(uid).listen(
-      (p) { if (mounted) setState(() { _profile = p; _loading = false; }); },
+      (p) {
+        if (mounted) setState(() { _profile = p; _loading = false; });
+        _maybeUnlockCollector(uid, p);
+      },
       onError: (_) { if (mounted) setState(() => _loading = false); },
     );
+  }
+
+  /// Players who already owned 3 borders before the collector badge shipped
+  /// have no reason to buy again — _handleBuy's check would never run for
+  /// them, so the qualifying state is also awarded on sight here.
+  Future<void> _maybeUnlockCollector(String uid, UserProfile? p) async {
+    if (_collectorChecked || p == null) return;
+    if (p.ownedCosmetics.length < 3 || p.achievements.contains('collector')) {
+      return;
+    }
+    _collectorChecked = true;
+    await UserService().unlockAchievement(uid, 'collector');
   }
 
   @override
@@ -51,20 +73,82 @@ class _ShopPageState extends State<ShopPage> {
     final coins = _profile?.geoCoins ?? 0;
     if (coins < item.price) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Not enough coins! You need ${item.price} coins.'),
+        content: Text(AppLocalizations.of(context)!.notEnoughCoinsFor(item.price)),
         behavior: SnackBarBehavior.floating,
         backgroundColor: AppColors.error,
       ));
       return;
     }
 
-    final success = await UserService().purchaseCosmetic(uid, item.id, item.price);
+    final userSvc = UserService();
+    final success = await userSvc.purchaseCosmetic(uid, item.id, item.price);
     if (!mounted) return;
     if (success) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('${item.name} purchased!'),
+        content: Text(AppLocalizations.of(context)!.itemPurchased(item.localizedName(context))),
         behavior: SnackBarBehavior.floating,
         backgroundColor: AppColors.success,
+      ));
+      // Re-read rather than trusting the local stream copy: the purchase just
+      // committed, and the badge must count what the server now holds.
+      final profile = await userSvc.getProfile(uid);
+      if ((profile?.ownedCosmetics.length ?? 0) >= 3) {
+        await userSvc.unlockAchievement(uid, 'collector');
+      }
+    }
+  }
+
+  Future<void> _handleBuyFreeze() async {
+    if (_buyingFreeze) return;
+    final uid = context.read<AuthService>().uid;
+    if (uid == null) return;
+    final daily = context.read<DailyChallengeService>();
+    if (daily.freezes >= DailyChallengeService.maxFreezes) return;
+
+    final coins = _profile?.geoCoins ?? 0;
+    if (coins < _freezePrice) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(AppLocalizations.of(context)!.notEnoughCoinsFor(_freezePrice)),
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: AppColors.error,
+      ));
+      return;
+    }
+
+    setState(() => _buyingFreeze = true);
+    // Spend first, grant second: a freeze is stored locally, so granting it
+    // before the coins actually left the account would make it free offline.
+    bool success = false;
+    try {
+      success = await UserService().spendCoins(uid, _freezePrice);
+    } catch (_) {
+      // Offline — the player keeps their coins and can retry.
+    }
+    // No mounted guard yet: `daily` is the app-lifetime service, and a spend
+    // that committed must grant (or refund) even if the page was popped.
+    if (success && !await daily.addFreeze()) {
+      // At the cap despite the pre-check — a race got here first. Money back.
+      try {
+        await UserService().addCoins(uid, _freezePrice);
+      } catch (_) {
+        // Refund lost to the network; retrying blind risks double-crediting.
+      }
+      success = false;
+    }
+    if (!mounted) return;
+    setState(() => _buyingFreeze = false);
+    if (success) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(AppLocalizations.of(context)!
+            .itemPurchased(AppLocalizations.of(context)!.streakFreeze)),
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: AppColors.success,
+      ));
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(AppLocalizations.of(context)!.purchaseFailed),
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: AppColors.error,
       ));
     }
   }
@@ -75,7 +159,7 @@ class _ShopPageState extends State<ShopPage> {
     await UserService().equipCosmetic(uid, item.id);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text('${item.name} equipped!'),
+      content: Text(AppLocalizations.of(context)!.itemEquipped(item.localizedName(context))),
       behavior: SnackBarBehavior.floating,
       backgroundColor: AppColors.primary,
     ));
@@ -86,6 +170,7 @@ class _ShopPageState extends State<ShopPage> {
     final coins = _profile?.geoCoins ?? 0;
     final owned = _profile?.ownedCosmetics ?? [];
     final active = _profile?.activeAvatarBorder;
+    final freezes = context.watch<DailyChallengeService>().freezes;
 
     return Scaffold(
       body: Column(
@@ -109,10 +194,19 @@ class _ShopPageState extends State<ShopPage> {
                           icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white),
                           onPressed: () => Navigator.pop(context),
                         ),
-                        const Expanded(
-                          child: Text(
-                            '🛍️ Cosmetic Shop',
-                            style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold),
+                        Expanded(
+                          child: Row(
+                            children: [
+                              const Icon(AppIcons.shop, color: Colors.white, size: 22),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  AppLocalizations.of(context)!.cosmeticShop,
+                                  style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                         // Coin balance
@@ -124,7 +218,7 @@ class _ShopPageState extends State<ShopPage> {
                           ),
                           child: Row(
                             children: [
-                              const Text('🪙', style: TextStyle(fontSize: 16)),
+                              const Icon(AppIcons.coins, size: 17, color: Colors.white),
                               const SizedBox(width: 5),
                               Text(
                                 '$coins',
@@ -141,7 +235,7 @@ class _ShopPageState extends State<ShopPage> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Use GeoCoins to unlock avatar borders',
+                      AppLocalizations.of(context)!.shopHint,
                       style: TextStyle(color: Colors.white.withOpacity(0.7), fontSize: 13),
                     ),
                   ],
@@ -150,38 +244,183 @@ class _ShopPageState extends State<ShopPage> {
             ),
           ),
 
-          // ── Grid ───────────────────────────────────────────────
+          // ── Power-ups, then the cosmetics grid ─────────────────
           Expanded(
             child: _loading
                 ? const Center(child: CircularProgressIndicator())
-                : GridView.builder(
-                    padding: const EdgeInsets.all(16),
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      childAspectRatio: 0.82,
-                      crossAxisSpacing: 14,
-                      mainAxisSpacing: 14,
-                    ),
-                    itemCount: CosmeticItem.all.length,
-                    itemBuilder: (context, i) {
-                      final item = CosmeticItem.all[i];
-                      final isOwned = owned.contains(item.id);
-                      final isEquipped = active == item.id;
-                      return _ShopCard(
-                        item: item,
-                        isOwned: isOwned,
-                        isEquipped: isEquipped,
-                        canAfford: coins >= item.price,
-                        onBuy: () => _handleBuy(item),
-                        onEquip: () => _handleEquip(item),
-                        delay: i * 60,
-                      );
-                    },
+                : CustomScrollView(
+                    slivers: [
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                        sliver: SliverToBoxAdapter(
+                          child: _PowerUpsSection(
+                            freezes: freezes,
+                            canAfford: coins >= _freezePrice,
+                            price: _freezePrice,
+                            onBuy: _buyingFreeze ? null : _handleBuyFreeze,
+                          ),
+                        ),
+                      ),
+                      SliverPadding(
+                        padding: const EdgeInsets.all(16),
+                        sliver: SliverGrid(
+                          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 2,
+                            childAspectRatio: 0.82,
+                            crossAxisSpacing: 14,
+                            mainAxisSpacing: 14,
+                          ),
+                          delegate: SliverChildBuilderDelegate(
+                            (context, i) {
+                              final item = CosmeticItem.all[i];
+                              final isOwned = owned.contains(item.id);
+                              final isEquipped = active == item.id;
+                              return _ShopCard(
+                                item: item,
+                                isOwned: isOwned,
+                                isEquipped: isEquipped,
+                                canAfford: coins >= item.price,
+                                onBuy: () => _handleBuy(item),
+                                onEquip: () => _handleEquip(item),
+                                delay: i * 60,
+                              );
+                            },
+                            childCount: CosmeticItem.all.length,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
           ),
         ],
       ),
     );
+  }
+}
+
+class _PowerUpsSection extends StatelessWidget {
+  const _PowerUpsSection({
+    required this.freezes,
+    required this.canAfford,
+    required this.price,
+    required this.onBuy,
+  });
+
+  final int freezes;
+  final bool canAfford;
+  final int price;
+
+  /// Null while a purchase is in flight, so a double-tap cannot pay twice.
+  final VoidCallback? onBuy;
+
+  static const _freezeColor = Color(0xFF0EA5E9);
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final atCap = freezes >= DailyChallengeService.maxFreezes;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          l10n.powerUps.toUpperCase(),
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 1.0,
+            color: AppColors.inkSoftOf(context),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: AppColors.surfaceOf(context),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: AppColors.borderOf(context), width: 1.5),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: _freezeColor, width: 3),
+                  color: _freezeColor.withValues(alpha: 0.08),
+                ),
+                child: const Icon(Icons.ac_unit_rounded,
+                    size: 26, color: _freezeColor),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      l10n.streakFreeze,
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                        color: AppColors.inkOf(context),
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      l10n.streakFreezeDesc,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppColors.inkSoftOf(context),
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      l10n.freezeOwnedCount(
+                          freezes, DailyChallengeService.maxFreezes),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: atCap
+                            ? _freezeColor
+                            : AppColors.inkSoftOf(context),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              SizedBox(
+                height: 36,
+                child: ElevatedButton.icon(
+                  onPressed: (atCap || !canAfford) ? null : onBuy,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: (atCap || !canAfford || onBuy == null)
+                        ? AppColors.borderOf(context)
+                        : _freezeColor,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12)),
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  ),
+                  icon: const Icon(AppIcons.coins, size: 15),
+                  label: Text(
+                    '$price',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 13),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ).animate().fadeIn(duration: 350.ms);
   }
 }
 
@@ -208,14 +447,14 @@ class _ShopCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
+        color: AppColors.surfaceOf(context),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
           color: isEquipped
               ? item.borderColor
               : isOwned
                   ? item.borderColor.withOpacity(0.4)
-                  : Theme.of(context).colorScheme.outlineVariant,
+                  : AppColors.borderOf(context),
           width: isEquipped ? 2.5 : 1.5,
         ),
         boxShadow: [
@@ -243,13 +482,17 @@ class _ShopCard extends StatelessWidget {
                     color: item.borderColor.withOpacity(0.08),
                   ),
                 ),
-                Text(item.emoji, style: const TextStyle(fontSize: 28)),
+                Icon(item.icon, size: 30, color: item.borderColor),
               ],
             ),
             const SizedBox(height: 10),
             Text(
-              item.name,
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+              item.localizedName(context),
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 13,
+                color: AppColors.inkOf(context),
+              ),
               textAlign: TextAlign.center,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
@@ -265,7 +508,7 @@ class _ShopCard extends StatelessWidget {
                   border: Border.all(color: item.borderColor.withOpacity(0.4)),
                 ),
                 child: Text(
-                  'Equipped',
+                  AppLocalizations.of(context)!.equippedLabel,
                   style: TextStyle(
                     color: item.borderColor,
                     fontWeight: FontWeight.bold,
@@ -286,7 +529,7 @@ class _ShopCard extends StatelessWidget {
                     elevation: 0,
                     padding: EdgeInsets.zero,
                   ),
-                  child: const Text('Equip', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                  child: Text(AppLocalizations.of(context)!.equip, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                 ),
               )
             else
@@ -296,13 +539,13 @@ class _ShopCard extends StatelessWidget {
                 child: ElevatedButton.icon(
                   onPressed: canAfford ? onBuy : null,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: canAfford ? const Color(0xFF7C3AED) : Theme.of(context).colorScheme.outlineVariant,
+                    backgroundColor: canAfford ? const Color(0xFF7C3AED) : AppColors.borderOf(context),
                     foregroundColor: Colors.white,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     elevation: 0,
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                   ),
-                  icon: const Text('🪙', style: TextStyle(fontSize: 12)),
+                  icon: const Icon(AppIcons.coins, size: 15),
                   label: Text(
                     '${item.price}',
                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),

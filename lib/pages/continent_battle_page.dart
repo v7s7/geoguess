@@ -9,6 +9,8 @@ import '../services/user_service.dart';
 import '../widgets/quest_popup.dart';
 import '../theme/app_theme.dart';
 import 'game_page.dart';
+import 'package:geoguess_flags/l10n/app_localizations.dart';
+import '../theme/app_icons.dart';
 
 class ContinentBattlePage extends StatefulWidget {
   final List<Country> countries;
@@ -23,12 +25,12 @@ class _ContinentBattlePageState extends State<ContinentBattlePage> {
   bool _loading = true;
 
   static const _continents = [
-    _ContinentInfo('Africa',   '🌍', Color(0xFF10B981), 'Africa'),
-    _ContinentInfo('Americas', '🌎', Color(0xFF3B82F6), 'Americas'),
-    _ContinentInfo('Asia',     '🌏', Color(0xFFEC4899), 'Asia'),
-    _ContinentInfo('Europe',   '🇪🇺', Color(0xFF8B5CF6), 'Europe'),
-    _ContinentInfo('Oceania',  '🌊', Color(0xFF06B6D4), 'Oceania'),
-    _ContinentInfo('Antarctic','❄️', Color(0xFF64748B), 'Antarctic'),
+    _ContinentInfo('Africa',   AppIcons.continent, Color(0xFF10B981), 'Africa'),
+    _ContinentInfo('Americas', AppIcons.continent, Color(0xFF3B82F6), 'Americas'),
+    _ContinentInfo('Asia',     AppIcons.continent, Color(0xFFEC4899), 'Asia'),
+    _ContinentInfo('Europe',   AppIcons.continent, Color(0xFF8B5CF6), 'Europe'),
+    _ContinentInfo('Oceania',  AppIcons.continent, Color(0xFF06B6D4), 'Oceania'),
+    _ContinentInfo('Antarctic',AppIcons.continent, Color(0xFF64748B), 'Antarctic'),
   ];
 
   @override
@@ -49,6 +51,7 @@ class _ContinentBattlePageState extends State<ContinentBattlePage> {
         return;
       }
     }
+    if (!mounted) return;
     setState(() => _loading = false);
   }
 
@@ -92,10 +95,6 @@ class _ContinentBattlePageState extends State<ContinentBattlePage> {
       await userSvc.recordGameResult(uid: uid, score: correctAnswers * 100, won: won);
       if (!mounted) return;
 
-      // Update streak
-      final streak = await userSvc.updateStreak(uid);
-      if (!mounted) return;
-
       // Save continent star progress
       await userSvc.updateContinentStars(uid, info.region, newStars);
       if (!mounted) return;
@@ -108,15 +107,14 @@ class _ContinentBattlePageState extends State<ContinentBattlePage> {
           if (!mounted) return;
         }
       }
-      if (streak >= 3) await userSvc.unlockAchievement(uid, 'streak_3');
-      if (!mounted) return;
-      if (streak >= 7) await userSvc.unlockAchievement(uid, 'streak_7');
-      if (!mounted) return;
-
       final profile = await userSvc.getProfile(uid);
       if (!mounted) return;
       if ((profile?.gamesPlayed ?? 0) >= 50) {
         await userSvc.unlockAchievement(uid, 'quiz_master');
+        if (!mounted) return;
+      }
+      if ((profile?.gamesPlayed ?? 0) >= 100) {
+        await userSvc.unlockAchievement(uid, 'games100');
         if (!mounted) return;
       }
 
@@ -182,12 +180,12 @@ class _ContinentBattlePageState extends State<ContinentBattlePage> {
                       icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white),
                       onPressed: () => Navigator.pop(context),
                     ),
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('Continent Battles', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
-                          Text('Master every region!', style: TextStyle(color: Colors.white70, fontSize: 13)),
+                          Text(AppLocalizations.of(context)!.continentBattles, style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
+                          Text(AppLocalizations.of(context)!.masterEveryRegion, style: const TextStyle(color: Colors.white70, fontSize: 13)),
                         ],
                       ),
                     ),
@@ -230,10 +228,10 @@ class _ContinentBattlePageState extends State<ContinentBattlePage> {
 
 class _ContinentInfo {
   final String name;
-  final String emoji;
+  final IconData icon;
   final Color color;
   final String region;
-  const _ContinentInfo(this.name, this.emoji, this.color, this.region);
+  const _ContinentInfo(this.name, this.icon, this.color, this.region);
 }
 
 class _ContinentCard extends StatelessWidget {
@@ -258,10 +256,10 @@ class _ContinentCard extends StatelessWidget {
       onTap: onTap,
       child: Container(
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppColors.surfaceOf(context),
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: completed ? AppColors.gold : Colors.grey.shade200,
+            color: completed ? AppColors.gold : AppColors.borderOf(context),
             width: completed ? 2 : 1,
           ),
           boxShadow: [
@@ -284,18 +282,22 @@ class _ContinentCard extends StatelessWidget {
                 color: info.color.withOpacity(0.12),
               ),
               child: Center(
-                child: Text(info.emoji, style: const TextStyle(fontSize: 30)),
+                child: Icon(info.icon, size: 32, color: info.color),
               ),
             ),
             const SizedBox(height: 10),
             Text(
               info.name,
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 15,
+                color: AppColors.inkOf(context),
+              ),
             ),
             const SizedBox(height: 2),
             Text(
               '$flagCount flags',
-              style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
+              style: TextStyle(fontSize: 11, color: AppColors.inkSoftOf(context)),
             ),
             const SizedBox(height: 10),
             // Stars
@@ -303,14 +305,18 @@ class _ContinentCard extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               children: List.generate(3, (i) => Icon(
                 i < stars ? Icons.star_rounded : Icons.star_outline_rounded,
-                color: i < stars ? Colors.amber : Colors.grey.shade300,
+                color: i < stars ? Colors.amber : AppColors.borderOf(context),
                 size: 22,
               )),
             ),
             if (stars > 0) ...[
               const SizedBox(height: 4),
               Text(
-                stars == 3 ? 'Mastered! ✨' : stars == 2 ? 'Good!' : 'Started',
+                stars == 3
+                    ? AppLocalizations.of(context)!.masteredLabel
+                    : stars == 2
+                        ? AppLocalizations.of(context)!.goodLabel
+                        : AppLocalizations.of(context)!.startedLabel,
                 style: TextStyle(fontSize: 11, color: info.color, fontWeight: FontWeight.w600),
               ),
             ],

@@ -7,11 +7,13 @@ import 'package:geoguess_flags/l10n/app_localizations.dart';
 import '../models/country.dart';
 import '../models/daily_quest.dart';
 import '../services/auth_service.dart';
-import '../services/sound_service.dart';
+import '../services/haptics_service.dart';
 import '../services/user_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/chunky_button.dart';
 import '../widgets/flag_box.dart';
 import '../widgets/quest_popup.dart';
+import '../theme/app_icons.dart';
 
 class SpeedModePage extends StatefulWidget {
   final List<Country> countries;
@@ -26,7 +28,7 @@ class _SpeedModePageState extends State<SpeedModePage>
   static const int totalSeconds = 60;
   static const int choicesCount = 4;
 
-  final _sound = SoundService();
+  final _haptics = HapticsService();
   final _rnd = Random();
 
   Timer? _timer;
@@ -61,7 +63,6 @@ class _SpeedModePageState extends State<SpeedModePage>
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (_timeLeft > 0) {
         setState(() => _timeLeft--);
-        if (_timeLeft <= 5) _sound.playTick();
       } else {
         _finish();
       }
@@ -96,9 +97,9 @@ class _SpeedModePageState extends State<SpeedModePage>
     });
 
     if (isCorrect) {
-      _sound.playCorrect();
+      _haptics.correct();
     } else {
-      _sound.playWrong();
+      _haptics.wrong();
     }
 
     // Very short flash then next question
@@ -110,7 +111,7 @@ class _SpeedModePageState extends State<SpeedModePage>
   Future<void> _finish() async {
     _timer?.cancel();
     setState(() => _finished = true);
-    _sound.playSuccess();
+    _haptics.success();
 
     if (!mounted) return;
     final uid = context.read<AuthService>().uid;
@@ -126,22 +127,19 @@ class _SpeedModePageState extends State<SpeedModePage>
       await userSvc.updateSpeedScore(uid, _score);
       if (!mounted) return;
 
-      // Update daily streak
-      final streak = await userSvc.updateStreak(uid);
-      if (!mounted) return;
-
-      // Achievements
+      // Achievements — the streak is earned in the Daily Challenge only, so
+      // Speed no longer extends it or unlocks the streak badges.
       if (won) await userSvc.unlockAchievement(uid, 'speed_demon');
-      if (!mounted) return;
-      if (streak >= 3) await userSvc.unlockAchievement(uid, 'streak_3');
-      if (!mounted) return;
-      if (streak >= 7) await userSvc.unlockAchievement(uid, 'streak_7');
       if (!mounted) return;
 
       final profile = await userSvc.getProfile(uid);
       if (!mounted) return;
       if ((profile?.gamesPlayed ?? 0) >= 50) {
         await userSvc.unlockAchievement(uid, 'quiz_master');
+        if (!mounted) return;
+      }
+      if ((profile?.gamesPlayed ?? 0) >= 100) {
+        await userSvc.unlockAchievement(uid, 'games100');
         if (!mounted) return;
       }
 
@@ -171,21 +169,21 @@ class _SpeedModePageState extends State<SpeedModePage>
   }
 
   Color _optionColor(Country option) {
-    if (_selectedOption == null) return Colors.white;
+    if (_selectedOption == null) return AppColors.surfaceOf(context);
     if (option.cca2 == _currentCountry.cca2) return AppColors.successLight;
     if (option.cca2 == _selectedOption!.cca2 && !(_lastCorrect ?? true)) {
       return AppColors.errorLight;
     }
-    return Colors.white;
+    return AppColors.surfaceOf(context);
   }
 
   Color _optionBorder(Country option) {
-    if (_selectedOption == null) return Colors.grey.shade200;
+    if (_selectedOption == null) return AppColors.borderOf(context);
     if (option.cca2 == _currentCountry.cca2) return AppColors.success;
     if (option.cca2 == _selectedOption!.cca2 && !(_lastCorrect ?? true)) {
       return AppColors.error;
     }
-    return Colors.grey.shade200;
+    return AppColors.borderOf(context);
   }
 
   @override
@@ -197,7 +195,7 @@ class _SpeedModePageState extends State<SpeedModePage>
           Container(
             decoration: const BoxDecoration(
               gradient: LinearGradient(
-                colors: [Color(0xFFDC2626), Color(0xFFEF4444)],
+                colors: [AppColors.speedEdge, AppColors.speed],
               ),
             ),
             child: SafeArea(
@@ -213,9 +211,18 @@ class _SpeedModePageState extends State<SpeedModePage>
                           onPressed: () => Navigator.pop(context),
                         ),
                         Expanded(
-                          child: Text(
-                            '⚡ ${AppLocalizations.of(context)!.speedMode}',
-                            style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold),
+                          child: Row(
+                            children: [
+                              const Icon(AppIcons.speed, color: Colors.white, size: 22),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  AppLocalizations.of(context)!.speedMode,
+                                  style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                         // Score
@@ -288,35 +295,30 @@ class _SpeedModePageState extends State<SpeedModePage>
         children: [
           const Icon(Icons.bolt, size: 80, color: AppColors.warning).animate().scale(duration: 600.ms, curve: Curves.elasticOut),
           const SizedBox(height: 16),
-          Text('⚡ ${AppLocalizations.of(context)!.speedMode.toUpperCase()}', style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w900, color: Colors.black87)),
+          Text(
+            AppLocalizations.of(context)!.speedMode.toUpperCase(),
+            style: TextStyle(
+                fontSize: 32,
+                fontWeight: FontWeight.w900,
+                color: AppColors.inkOf(context)),
+          ),
           const SizedBox(height: 8),
           Text(AppLocalizations.of(context)!.speedModeDesc,
-              style: TextStyle(fontSize: 16, color: Colors.grey.shade600), textAlign: TextAlign.center),
+              style: TextStyle(fontSize: 16, color: AppColors.inkSoftOf(context)), textAlign: TextAlign.center),
           const SizedBox(height: 8),
           Text(AppLocalizations.of(context)!.speedModeHint,
-              style: TextStyle(fontSize: 13, color: Colors.grey.shade400)),
+              style: TextStyle(fontSize: 13, color: AppColors.inkSoftOf(context))),
           const SizedBox(height: 40),
-          GestureDetector(
-            onTap: _start,
-            child: Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(20),
-                boxShadow: [BoxShadow(color: Colors.red.withOpacity(0.4), blurRadius: 16, offset: const Offset(0, 6))],
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(20),
-                child: DecoratedBox(
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(colors: [Color(0xFFDC2626), Color(0xFFEF4444)]),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 48, vertical: 20),
-                    child: Text(AppLocalizations.of(context)!.start.toUpperCase(), style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900, letterSpacing: 2)),
-                  ),
-                ),
-              ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 40),
+            child: ChunkyButton(
+              label: AppLocalizations.of(context)!.start.toUpperCase(),
+              icon: Icons.bolt_rounded,
+              color: AppColors.speed,
+              edgeColor: AppColors.speedEdge,
+              onPressed: _start,
             ),
-          ).animate().fadeIn(delay: 400.ms).scale(begin: const Offset(0.9, 0.9), end: const Offset(1, 1)),
+          ).animate().fadeIn(delay: 400.ms).scale(begin: const Offset(0.95, 0.95), end: const Offset(1, 1)),
         ],
       ),
     );
@@ -331,11 +333,23 @@ class _SpeedModePageState extends State<SpeedModePage>
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              _StatPill('✅ $_correct', Colors.green),
-              const SizedBox(width: 12),
-              _StatPill('❌ ${_total - _correct}', Colors.red),
-              const SizedBox(width: 12),
-              _StatPill('🏳 $_total total', Colors.blue),
+              _StatPill(
+                icon: Icons.check_circle_rounded,
+                label: '$_correct',
+                color: AppColors.action,
+              ),
+              const SizedBox(width: AppSpace.m),
+              _StatPill(
+                icon: Icons.cancel_rounded,
+                label: '${_total - _correct}',
+                color: AppColors.danger,
+              ),
+              const SizedBox(width: AppSpace.m),
+              _StatPill(
+                icon: Icons.flag_rounded,
+                label: '$_total',
+                color: AppColors.brand,
+              ),
             ],
           ),
           const SizedBox(height: 16),
@@ -347,7 +361,11 @@ class _SpeedModePageState extends State<SpeedModePage>
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(20),
-              child: FlagBox(url: _currentCountry.flagUrl, height: 180),
+              child: FlagBox(
+                asset: _currentCountry.flagAsset,
+                height: 180,
+                semanticLabel: AppLocalizations.of(context)!.flagToIdentify,
+              ),
             ),
           ).animate(key: ValueKey(_currentCountry.cca2)).fadeIn(duration: 200.ms).scale(begin: const Offset(0.95, 0.95), end: const Offset(1, 1)),
 
@@ -375,7 +393,11 @@ class _SpeedModePageState extends State<SpeedModePage>
                   child: Center(
                     child: Text(
                       option.localizedName(context),
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                        color: AppColors.onColor(_optionColor(option)),
+                      ),
                       textAlign: TextAlign.center,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -419,7 +441,7 @@ class _SpeedModePageState extends State<SpeedModePage>
                 borderRadius: BorderRadius.circular(16),
                 child: DecoratedBox(
                   decoration: const BoxDecoration(
-                    gradient: LinearGradient(colors: [Color(0xFFDC2626), Color(0xFFEF4444)]),
+                    gradient: LinearGradient(colors: [AppColors.speedEdge, AppColors.speed]),
                   ),
                   child: ElevatedButton.icon(
                   onPressed: () {
@@ -455,20 +477,33 @@ class _SpeedModePageState extends State<SpeedModePage>
 }
 
 class _StatPill extends StatelessWidget {
+  const _StatPill({required this.icon, required this.label, required this.color});
+
+  final IconData icon;
   final String label;
   final Color color;
-  const _StatPill(this.label, this.color);
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      padding: const EdgeInsets.symmetric(
+          horizontal: AppSpace.m, vertical: AppSpace.s),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: color.withOpacity(0.3)),
+        color: color.withOpacity(0.12),
+        borderRadius: BorderRadius.circular(AppRadius.pill),
       ),
-      child: Text(label, style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 12)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: color, size: 15),
+          const SizedBox(width: AppSpace.xs),
+          Text(
+            label,
+            style: TextStyle(
+                color: color, fontWeight: FontWeight.w800, fontSize: 13),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -496,7 +531,7 @@ class _ResultCard extends StatelessWidget {
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(label, style: TextStyle(fontSize: 12, color: Colors.grey.shade500)),
+              Text(label, style: TextStyle(fontSize: 12, color: AppColors.inkSoftOf(context))),
               Text(value, style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: color)),
             ],
           ),

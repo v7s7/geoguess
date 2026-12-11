@@ -9,6 +9,7 @@ import '../../services/multiplayer_service.dart';
 import '../../theme/app_theme.dart';
 import 'friends_page.dart';
 import 'multiplayer_game_page.dart';
+import '../../theme/app_icons.dart';
 
 class MultiplayerLobbyPage extends StatefulWidget {
   final List<Country> countries;
@@ -60,11 +61,22 @@ class _MultiplayerLobbyPageState extends State<MultiplayerLobbyPage>
       final joined = await _service.findAndJoinRoom(uid: uid, username: username);
 
       if (joined != null) {
+        // Backing out mid-search leaves this State disposed; without the guard
+        // the listener below attaches to a dead widget and setState throws.
+        if (!mounted) {
+          await _service.deleteRoom(joined);
+          return;
+        }
         _roomId = joined;
         _isPlayer1 = false;
         _listenToRoom(joined);
       } else {
         final created = await _service.createRoom(uid: uid, username: username, allCca2s: cca2s);
+        if (!mounted) {
+          // Otherwise this room sits in matchmaking forever with nobody in it.
+          await _service.deleteRoom(created);
+          return;
+        }
         _roomId = created;
         _isPlayer1 = true;
         setState(() => _state = _LobbyState.waiting);
@@ -100,7 +112,10 @@ class _MultiplayerLobbyPageState extends State<MultiplayerLobbyPage>
   Future<void> _cancel() async {
     _roomSub?.cancel();
     if (_roomId != null && _isPlayer1) {
-      await _service.deleteRoom(_roomId!);
+      // Only delete a room nobody has joined. Cancelling used to remove it
+      // unconditionally, so an opponent who had just been matched was thrown
+      // out of a game that had already started.
+      await _service.deleteRoomIfStillWaiting(_roomId!);
     }
     if (mounted) setState(() { _state = _LobbyState.idle; _roomId = null; });
   }
@@ -159,11 +174,11 @@ class _MultiplayerLobbyPageState extends State<MultiplayerLobbyPage>
         Text(l10n.onlineMatchDesc,
             style: TextStyle(color: Colors.white.withOpacity(0.65), fontSize: 15), textAlign: TextAlign.center),
         const SizedBox(height: 10),
-        _RuleChip('🏳 20 ${l10n.question}s'),
+        _RuleChip(AppIcons.flag, '20 ${l10n.question}s'),
         const SizedBox(height: 6),
-        _RuleChip('🔟 10 ${l10n.choicesCount.split(' ').last}'),
+        _RuleChip(AppIcons.choiceCount, '10 ${l10n.choicesCount.split(' ').last}'),
         const SizedBox(height: 6),
-        _RuleChip('⏱ ${l10n.off} ${l10n.timer}'),
+        _RuleChip(Icons.timer_off_rounded, '${l10n.off} ${l10n.timer}'),
         const SizedBox(height: 48),
         if (_error != null)
           Padding(
@@ -220,12 +235,12 @@ class _MultiplayerLobbyPageState extends State<MultiplayerLobbyPage>
             ),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 48, vertical: 16),
-              child: const Row(
+              child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(Icons.people_rounded, color: Colors.white70, size: 22),
                   SizedBox(width: 10),
-                  Text('Challenge a Friend', style: TextStyle(color: Colors.white70, fontSize: 17, fontWeight: FontWeight.bold)),
+                  Text(l10n.challengeAFriend, style: TextStyle(color: Colors.white70, fontSize: 17, fontWeight: FontWeight.bold)),
                 ],
               ),
             ),
@@ -285,8 +300,9 @@ class _MultiplayerLobbyPageState extends State<MultiplayerLobbyPage>
 enum _LobbyState { idle, searching, waiting }
 
 class _RuleChip extends StatelessWidget {
+  final IconData icon;
   final String label;
-  const _RuleChip(this.label);
+  const _RuleChip(this.icon, this.label);
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -296,7 +312,14 @@ class _RuleChip extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: Colors.white.withOpacity(0.15)),
       ),
-      child: Text(label, style: TextStyle(color: Colors.white.withOpacity(0.8), fontSize: 14)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 16, color: Colors.white.withOpacity(0.8)),
+          const SizedBox(width: 8),
+          Text(label, style: TextStyle(color: Colors.white.withOpacity(0.8), fontSize: 14)),
+        ],
+      ),
     );
   }
 }

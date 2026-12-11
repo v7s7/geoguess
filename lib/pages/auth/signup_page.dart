@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../services/auth_service.dart';
 import '../../services/user_service.dart';
 import '../../theme/app_theme.dart';
+import 'package:geoguess_flags/l10n/app_localizations.dart';
 
 class SignupPage extends StatefulWidget {
   const SignupPage({super.key});
@@ -63,12 +64,13 @@ class _SignupPageState extends State<SignupPage> {
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
     if (_usernameAvailable == false) {
-      setState(() => _error = 'This username is already taken.');
+      setState(() => _error = AppLocalizations.of(context)!.errUsernameTakenPickAnother);
       return;
     }
     setState(() { _loading = true; _error = null; });
 
     final err = await context.read<AuthService>().signUp(
+      l10n: AppLocalizations.of(context)!,
       email: _emailCtrl.text,
       password: _passwordCtrl.text,
       username: _usernameCtrl.text,
@@ -76,9 +78,10 @@ class _SignupPageState extends State<SignupPage> {
 
     if (mounted) setState(() { _loading = false; _error = err; });
     if (err == null && mounted) {
-      Navigator.of(context)
-        ..pop()
-        ..pop();
+      // One pop, not two: this returns to the login page, which pops itself
+      // on success. Popping twice here also tore down the caller's route, so
+      // the screen the player originally asked for never opened.
+      Navigator.of(context).pop();
     }
   }
 
@@ -114,13 +117,13 @@ class _SignupPageState extends State<SignupPage> {
                         ).animate().scale(duration: 500.ms, curve: Curves.elasticOut),
 
                         const SizedBox(height: 20),
-                        const Text(
-                          'Create Account',
-                          style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: Colors.white),
+                        Text(
+                          AppLocalizations.of(context)!.createAccount,
+                          style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: Colors.white),
                         ).animate().fadeIn(delay: 100.ms),
                         const SizedBox(height: 6),
                         Text(
-                          'Join the GeoGuess community',
+                          AppLocalizations.of(context)!.joinCommunity,
                           style: TextStyle(color: Colors.white.withOpacity(0.7), fontSize: 15),
                         ).animate().fadeIn(delay: 200.ms),
 
@@ -130,14 +133,14 @@ class _SignupPageState extends State<SignupPage> {
                         TextFormField(
                           controller: _usernameCtrl,
                           style: const TextStyle(color: Colors.white),
-                          decoration: _inputDeco('Username', Icons.badge_rounded).copyWith(
+                          decoration: _inputDeco(AppLocalizations.of(context)!.username, Icons.badge_rounded).copyWith(
                             suffixIcon: _buildUsernameStatus(),
                           ),
                           validator: (v) {
-                            if ((v?.trim().length ?? 0) < 3) return 'Min 3 characters';
-                            if ((v?.trim().length ?? 0) > 20) return 'Max 20 characters';
+                            if ((v?.trim().length ?? 0) < 3) return AppLocalizations.of(context)!.minChars3;
+                            if ((v?.trim().length ?? 0) > 20) return AppLocalizations.of(context)!.maxChars20;
                             if (!RegExp(r'^[a-zA-Z0-9_]+$').hasMatch(v?.trim() ?? '')) {
-                              return 'Letters, numbers, underscores only';
+                              return AppLocalizations.of(context)!.usernameCharsOnly;
                             }
                             return null;
                           },
@@ -156,7 +159,7 @@ class _SignupPageState extends State<SignupPage> {
                                 ),
                                 const SizedBox(width: 6),
                                 Text(
-                                  _usernameAvailable! ? 'Username available' : 'Username already taken',
+                                  _usernameAvailable! ? AppLocalizations.of(context)!.usernameAvailable : AppLocalizations.of(context)!.usernameTaken,
                                   style: TextStyle(
                                     fontSize: 12,
                                     color: _usernameAvailable! ? Colors.greenAccent : Colors.redAccent,
@@ -173,8 +176,8 @@ class _SignupPageState extends State<SignupPage> {
                           controller: _emailCtrl,
                           keyboardType: TextInputType.emailAddress,
                           style: const TextStyle(color: Colors.white),
-                          decoration: _inputDeco('Email', Icons.email_rounded),
-                          validator: (v) => (v?.contains('@') ?? false) ? null : 'Enter a valid email',
+                          decoration: _inputDeco(AppLocalizations.of(context)!.email, Icons.email_rounded),
+                          validator: (v) => (v?.contains('@') ?? false) ? null : AppLocalizations.of(context)!.enterValidEmail,
                         ).animate().fadeIn(delay: 400.ms).slideY(begin: 0.2, end: 0),
 
                         const SizedBox(height: 14),
@@ -184,13 +187,13 @@ class _SignupPageState extends State<SignupPage> {
                           controller: _passwordCtrl,
                           obscureText: _obscure,
                           style: const TextStyle(color: Colors.white),
-                          decoration: _inputDeco('Password (min 6 chars)', Icons.lock_rounded).copyWith(
+                          decoration: _inputDeco(AppLocalizations.of(context)!.passwordMin6, Icons.lock_rounded).copyWith(
                             suffixIcon: IconButton(
                               icon: Icon(_obscure ? Icons.visibility_rounded : Icons.visibility_off_rounded, color: Colors.white54),
                               onPressed: () => setState(() => _obscure = !_obscure),
                             ),
                           ),
-                          validator: (v) => (v?.length ?? 0) >= 6 ? null : 'Min 6 characters',
+                          validator: (v) => (v?.length ?? 0) >= 6 ? null : AppLocalizations.of(context)!.minChars6,
                         ).animate().fadeIn(delay: 500.ms).slideY(begin: 0.2, end: 0),
 
                         if (_error != null) ...[
@@ -227,7 +230,7 @@ class _SignupPageState extends State<SignupPage> {
                             ),
                             child: (_loading || _checkingUsername)
                                 ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
-                                : const Text('Create Account', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+                                : Text(AppLocalizations.of(context)!.createAccount, style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
                           ),
                         ).animate().fadeIn(delay: 600.ms).slideY(begin: 0.2, end: 0),
                       ],
